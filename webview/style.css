@@ -1012,6 +1012,32 @@ body {
   min-width: 0;
 }
 
+.shell-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-bottom: 3px;
+}
+
+.shell-controls .select-wrap {
+  min-width: 0;
+}
+
+.shell-controls .mini-select {
+  max-width: 108px;
+  padding: 1px 0;
+  overflow: hidden;
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.95));
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+}
+
+.shell-controls .select-wrap:nth-child(2) .mini-select {
+  max-width: 62px;
+}
+
 #input {
   flex: 1;
   min-width: 0;

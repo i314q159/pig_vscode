@@ -100,6 +100,14 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         <button class="attach-button" id="attach" title="Add file to context" aria-label="Add file">
           <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8 2.5a.75.75 0 0 1 .75.75v4h4a.75.75 0 0 1 0 1.5h-4v4a.75.75 0 0 1-1.5 0v-4h-4a.75.75 0 0 1 0-1.5h4v-4A.75.75 0 0 1 8 2.5Z"/></svg>
         </button>
+        <div class="shell-controls">
+          <label class="select-wrap" title="Model">
+            <select id="model" class="mini-select" aria-label="Model"></select>
+          </label>
+          <label class="select-wrap" title="Thinking level">
+            <select id="thinking" class="mini-select" aria-label="Thinking level"></select>
+          </label>
+        </div>
         <div class="input-wrap">
           <div class="input-placeholder" id="inputPlaceholder" aria-hidden="true">
             <span class="input-placeholder-title">Ask PiG…</span>
@@ -113,21 +121,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         </button>
       </div>
       <div class="composer-bar">
-        <div class="selectors">
-          <label class="select-wrap" title="Model">
-            <span class="select-label">Model</span>
-            <select id="model" class="mini-select"></select>
-          </label>
-          <label class="select-wrap" title="Thinking level">
-            <span class="select-label">Thinking</span>
-            <select id="thinking" class="mini-select"></select>
-          </label>
-        </div>
         <div class="status-line">
           <span id="status" class="status"></span>
           <span id="queue" class="queue hidden"></span>
-          <span id="usage" class="usage"></span>
         </div>
+        <span id="usage" class="usage"></span>
       </div>
       <div class="hint" id="hint">Enter to send · Shift+Enter for newline · @ files · / commands</div>
     </footer>
