@@ -142,6 +142,30 @@ export interface ChatContext {
 
 /* --------------------------- Host -> webview ---------------------------- */
 
+/** File icon resolved from the user's active file icon theme. */
+export interface FileIconInfo {
+  kind: "font" | "image";
+  /** Font glyph icons. */
+  family?: string;
+  character?: string;
+  color?: string;
+  /** Image icons (SVG/PNG). */
+  uri?: string;
+}
+
+/** Font backing the icon theme's glyph icons. */
+export interface FileIconFont {
+  fontId: string;
+  family: string;
+  uri: string;
+  format?: string;
+}
+
+export interface FileMentionItem {
+  path: string;
+  icon?: FileIconInfo;
+}
+
 export type HostMessage =
   | { t: "snapshot"; state: UiState; items: ChatItem[] }
   | { t: "status"; status: UiState["status"]; error?: string }
@@ -161,7 +185,7 @@ export type HostMessage =
   | { t: "toast"; level: "info" | "warning" | "error" | "success"; message: string }
   | { t: "insertText"; text: string }
   | { t: "focusComposer" }
-  | { t: "mention.results"; query: string; items: string[] }
+  | { t: "mention.results"; query: string; items: FileMentionItem[]; fonts?: FileIconFont[] }
   | { t: "context.add"; context: ChatContext }
   | { t: "scrollToBottom" };
 

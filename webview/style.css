@@ -226,6 +226,11 @@ body {
   height: 20px;
   flex: 0 0 20px;
   margin-top: 2px;
+  border-radius: 5px;
+  object-fit: contain;
+}
+
+.avatar-fallback {
   display: grid;
   place-items: center;
   border-radius: 6px;
@@ -942,8 +947,7 @@ body {
 .composer {
   position: relative;
   flex: 0 0 auto;
-  padding: 10px 12px 8px;
-  border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.18));
+  padding: 8px 12px 10px;
   background: var(--vscode-sideBar-background, transparent);
 }
 
@@ -992,13 +996,13 @@ body {
 
 .input-shell {
   display: flex;
-  align-items: flex-end;
-  gap: 4px;
-  padding: 6px 6px 6px 8px;
-  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.3));
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.28));
   border-radius: 12px;
-  background: var(--vscode-input-background, rgba(128, 128, 128, 0.1));
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  background: var(--vscode-input-background, rgba(128, 128, 128, 0.08));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
 .input-shell:focus-within {
@@ -1008,104 +1012,170 @@ body {
 .input-wrap {
   position: relative;
   display: flex;
-  flex: 1 1 100px;
-  min-width: 60px;
+  width: 100%;
+  min-width: 0;
 }
 
-/* Model / thinking pickers live inside the composer box, right of the “+” button. */
+/* Bottom row inside the composer card: “+”, model · thinking, send. */
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.toolbar-spacer {
+  flex: 1 1 auto;
+}
+
 .shell-controls {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 60%;
-  margin-bottom: 1px;
-  align-self: flex-end;
 }
 
-.shell-controls .select-wrap {
+.picker {
   position: relative;
   display: flex;
-  align-items: center;
   flex: 0 1 auto;
-  min-width: 56px;
-  max-width: 120px;
-  border: 1px solid rgba(128, 128, 128, 0.28);
-  border-radius: 999px;
-  background: rgba(128, 128, 128, 0.1);
-  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.95));
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
-}
-
-.shell-controls .select-wrap:hover {
-  border-color: rgba(128, 128, 128, 0.45);
-  background: rgba(128, 128, 128, 0.2);
-  color: var(--vscode-foreground, inherit);
-}
-
-.shell-controls .select-wrap:focus-within {
-  border-color: var(--vscode-focusBorder, var(--pig-accent));
-}
-
-.shell-controls .select-wrap::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  width: 4px;
-  height: 4px;
-  margin-top: -3px;
-  border-right: 1px solid currentColor;
-  border-bottom: 1px solid currentColor;
-  opacity: 0.6;
-  transform: rotate(45deg);
-  pointer-events: none;
-}
-
-.shell-controls .select-wrap:has(.mini-select:disabled)::after {
-  opacity: 0;
-}
-
-.shell-controls .select-wrap.thinking-pick {
-  min-width: 42px;
-  max-width: 84px;
-}
-
-.shell-controls .mini-select {
-  width: 100%;
   min-width: 0;
-  padding: 2px 15px 2px 8px;
+}
+
+.picker.model-pick {
+  max-width: 156px;
+}
+
+.picker.thinking-pick {
+  max-width: 96px;
+}
+
+.picker-trigger {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 7px;
   border: none;
-  border-radius: inherit;
-  outline: none;
-  overflow: hidden;
+  border-radius: 6px;
   background: transparent;
-  color: inherit;
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.95));
   font-family: var(--vscode-font-family);
-  font-size: 10.5px;
+  font-size: 11.5px;
   line-height: 1.5;
   white-space: nowrap;
-  text-overflow: ellipsis;
-  appearance: none;
   cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
 }
 
-.shell-controls .mini-select:disabled {
+.picker-trigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-trigger:hover,
+.picker.open .picker-trigger,
+.picker-trigger:focus-visible {
+  background: rgba(128, 128, 128, 0.16);
+  color: var(--vscode-foreground, inherit);
+  outline: none;
+}
+
+.picker-trigger:disabled {
+  background: transparent;
   opacity: 0.5;
   cursor: default;
 }
 
-.shell-controls .mini-select option {
-  background: var(--vscode-dropdown-background, #2b2b2b);
-  color: var(--vscode-dropdown-foreground, #eee);
+/* Opens upward so the list is never clipped at the bottom of the panel. */
+.picker-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 40;
+  width: max-content;
+  min-width: 100%;
+  max-width: 240px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.35));
+  border-radius: 8px;
+  background: var(--vscode-dropdown-background, var(--vscode-input-background, #2b2b2b));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
 }
+
+.thinking-pick .picker-menu {
+  left: auto;
+  right: 0;
+  min-width: 118px;
+}
+
+.picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--vscode-dropdown-foreground, inherit);
+  font-family: var(--vscode-font-family);
+  font-size: 11.5px;
+  line-height: 1.5;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.picker-item:hover,
+.picker-item:focus {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.2));
+  outline: none;
+}
+
+.picker-item.selected {
+  color: var(--vscode-foreground, inherit);
+}
+
+.picker-item .check {
+  flex: 0 0 auto;
+  opacity: 0;
+  font-size: 10px;
+}
+
+.picker-item.selected .check {
+  opacity: 1;
+}
+
+.picker-item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.control-divider {
+  flex: 0 0 1px;
+  width: 1px;
+  height: 11px;
+  margin: 0 1px;
+  background: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.6));
+  opacity: 0.45;
+}
+
 
 #input {
   flex: 1;
+  width: 100%;
   min-width: 0;
+  min-height: 32px;
   max-height: 220px;
-  padding: 4px 2px;
+  padding: 2px;
   border: none;
   outline: none;
   background: transparent;
@@ -1119,10 +1189,7 @@ body {
 .input-placeholder {
   position: absolute;
   inset: 0;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 4px 2px;
+  padding: 2px;
   overflow: hidden;
   color: var(--vscode-input-placeholderForeground, rgba(128, 128, 128, 0.85));
   font-family: var(--vscode-font-family);
@@ -1130,13 +1197,6 @@ body {
   line-height: 1.45;
   white-space: nowrap;
   pointer-events: none;
-}
-
-.input-placeholder-hint {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  opacity: 0.55;
 }
 
 .attach-button,
@@ -1147,38 +1207,33 @@ body {
   width: 26px;
   height: 26px;
   border: none;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
-  color: var(--vscode-icon-foreground, inherit);
-  cursor: pointer;
-}
-
-.attach-button {
-  margin-bottom: 2px;
   color: var(--vscode-descriptionForeground, inherit);
-  opacity: 0.85;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
 }
 
-.attach-button:hover {
-  background: rgba(128, 128, 128, 0.18);
-  opacity: 1;
+.attach-button:hover,
+.send-button:hover {
+  background: rgba(128, 128, 128, 0.16);
+  color: var(--vscode-foreground, inherit);
 }
 
 .send-button {
   flex: 0 0 28px;
   width: 28px;
   height: 28px;
-  border-radius: 8px;
-  background: var(--vscode-button-background, var(--pig-accent));
-  color: var(--vscode-button-foreground, #fff);
-}
-
-.send-button:hover {
-  background: var(--vscode-button-hoverBackground, #d94f86);
+  border-radius: 50%;
 }
 
 .send-button.is-stop {
-  background: var(--vscode-errorForeground, #c94a4a);
+  color: var(--vscode-errorForeground, #c94a4a);
+}
+
+.send-button.is-stop:hover {
+  background: rgba(248, 81, 73, 0.16);
+  color: var(--vscode-errorForeground, #c94a4a);
 }
 
 .composer-bar {
@@ -1292,9 +1347,45 @@ body {
   opacity: 0.6;
 }
 
-.menu-icon {
-  flex: 0 0 auto;
-  opacity: 0.5;
+.menu-file-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  color: #fff;
+  font-family: var(--vscode-editor-font-family);
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.menu-file-icon.wide {
+  font-size: 6px;
+}
+
+.menu-file-icon.plain {
+  color: var(--vscode-descriptionForeground, inherit);
+}
+
+/* Glyph icons from a font-based icon theme (e.g. the built-in Seti theme). */
+.menu-file-icon.glyph {
+  border-radius: 0;
+  background: transparent;
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1;
+}
+
+/* Image icons from an icon theme such as Material Icon Theme. */
+.menu-file-icon.image {
+  display: block;
+  border-radius: 0;
+  background: transparent;
+  object-fit: contain;
 }
 
 /* ---------------------------------- Toast --------------------------------- */

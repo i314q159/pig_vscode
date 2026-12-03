@@ -3,6 +3,8 @@ import type {
   AssistantItem,
   ChatContext,
   ChatItem,
+  FileIconFont,
+  FileIconInfo,
   HostMessage,
   NoteItem,
   RequestItem,
@@ -21,7 +23,24 @@ declare function acquireVsCodeApi(): {
 
 const vscode = acquireVsCodeApi();
 
+/**
+ * Draft state persisted with vscode.setState(). It survives webview reloads,
+ * which is what makes the development hot reload feel seamless: rebuilt
+ * scripts/styles refresh the document while the typed draft stays.
+ */
+interface PersistedWebviewState {
+  draft?: string;
+  contexts?: ChatContext[];
+  scrollTop?: number;
+  pinnedToBottom?: boolean;
+}
+
+const savedState: PersistedWebviewState = vscode.getState() || {};
+
 /* --------------------------------- Elements -------------------------------- */
+
+/** PiG brand icon, injected by the host so message avatars match the product. */
+const logoSrc = document.getElementById("app")?.getAttribute("data-logo") || "";
 
 const messagesEl = document.getElementById("messages") as HTMLElement;
 const listEl = document.getElementById("list") as HTMLElement;
@@ -40,8 +59,14 @@ const newChatBtn = document.getElementById("newChat") as HTMLButtonElement;
 const historyBtn = document.getElementById("history") as HTMLButtonElement;
 const settingsBtn = document.getElementById("settings") as HTMLButtonElement;
 const sessionNameEl = document.getElementById("sessionName") as HTMLElement;
-const modelSelect = document.getElementById("model") as HTMLSelectElement;
-const thinkingSelect = document.getElementById("thinking") as HTMLSelectElement;
+const modelPickerEl = document.getElementById("modelPicker") as HTMLElement;
+const modelTrigger = document.getElementById("modelTrigger") as HTMLButtonElement;
+const modelLabelEl = document.getElementById("modelLabel") as HTMLElement;
+const modelMenuEl = document.getElementById("modelMenu") as HTMLElement;
+const thinkingPickerEl = document.getElementById("thinkingPicker") as HTMLElement;
+const thinkingTrigger = document.getElementById("thinkingTrigger") as HTMLButtonElement;
+const thinkingLabelEl = document.getElementById("thinkingLabel") as HTMLElement;
+const thinkingMenuEl = document.getElementById("thinkingMenu") as HTMLElement;
 const statusEl = document.getElementById("status") as HTMLElement;
 const usageEl = document.getElementById("usage") as HTMLElement;
 const queueEl = document.getElementById("queue") as HTMLElement;
@@ -65,13 +90,16 @@ let items: ChatItem[] = [];
 const elementById = new Map<string, HTMLElement>();
 const liveBlocks = new Map<string, Map<number, AssistantBlock>>();
 const openToolState = new Map<string, boolean>();
-let contexts: ChatContext[] = [];
+const openThinkingState = new Map<string, boolean>();
+let contexts: ChatContext[] = Array.isArray(savedState.contexts) ? savedState.contexts : [];
+let restoredScroll = false;
+let stateSaveTimer: number | undefined;
 
 let menuMode: "slash" | "mention" | null = null;
 let menuIndex = 0;
 type MenuEntry =
   | { kind: "slash"; name: string; description?: string; builtin?: boolean }
-  | { kind: "file"; path: string };
+  | { kind: "file"; path: string; icon?: FileIconInfo };
 let menuEntries: MenuEntry[] = [];
 let mentionStart = -1;
 let mentionEnd = -1;
@@ -103,6 +131,24 @@ function updateJumpButton(): void {
   jumpEl.classList.toggle("hidden", isNearBottom());
 }
 
+/** Persists the composer draft, contexts and scroll position across reloads. */
+function saveWebviewState(debounce = false): void {
+  if (debounce) {
+    if (stateSaveTimer) window.clearTimeout(stateSaveTimer);
+    stateSaveTimer = window.setTimeout(() => {
+      stateSaveTimer = undefined;
+      saveWebviewState();
+    }, 250);
+    return;
+  }
+  vscode.setState({
+    draft: inputEl.value,
+    contexts: contexts.slice(),
+    scrollTop: messagesEl.scrollTop,
+    pinnedToBottom: isNearBottom(),
+  });
+}
+
 function formatTokens(value: number | undefined): string {
   const tokens = value || 0;
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
@@ -127,6 +173,16 @@ function truncate(value: string, max: number): string {
   return `${value.slice(0, max)}\n...(truncated, ${value.length} chars total)`;
 }
 
+/** Removes terminal escape sequences (ANSI colors, cursor moves) from command output. */
+function stripTerminalCodes(value: string): string {
+  return value
+    .replace(/(?:\u001B\[|\u009B)[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)/g, "")
+    .replace(/\u001B[@-_]/g, "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+}
+
 function showToast(level: "info" | "warning" | "error" | "success", message: string): void {
   toastEl.textContent = message;
   toastEl.className = `toast show ${level}`;
@@ -140,17 +196,19 @@ function showToast(level: "info" | "warning" | "error" | "success", message: str
 
 function assistantBlocksHtml(item: AssistantItem): string {
   let html = "";
-  for (const block of item.blocks) {
+  item.blocks.forEach((block, index) => {
     if (block.type === "thinking") {
-      if (!ui.showThinking) continue;
+      if (!ui.showThinking) return;
       const label = block.streaming ? "Thinking..." : "Thought";
-      html += `<details class="thinking"><summary><span class="thinking-dot"></span><span>${label}</span></summary><div class="thinking-body">${escapeText(
+      const key = `${item.id}:${index}`;
+      const open = openThinkingState.get(key) ?? false;
+      html += `<details class="thinking"${open ? " open" : ""} data-key="${key}"><summary><span class="thinking-dot"></span><span>${label}</span></summary><div class="thinking-body" data-block="${index}">${escapeText(
         block.text
       )}</div></details>`;
     } else if (block.text.trim()) {
       html += `<div class="markdown">${renderMarkdown(block.text)}</div>`;
     }
-  }
+  });
   if (item.streaming && !item.blocks.some((block) => block.text.trim())) {
     html += `<div class="typing" aria-label="PiG is typing"><span></span><span></span><span></span></div>`;
   }
@@ -161,7 +219,27 @@ function assistantBlocksHtml(item: AssistantItem): string {
 }
 
 function renderAssistantBody(item: AssistantItem, target: HTMLElement): void {
+  // Streaming re-renders replace the whole body, so keep each visible
+  // thinking block scrolled where the user left it (or follow the tail).
+  const scrolls = new Map<string, { top: number; follow: boolean }>();
+  for (const body of target.querySelectorAll<HTMLElement>(".thinking-body[data-block]")) {
+    const key = body.dataset.block || "";
+    scrolls.set(key, {
+      top: body.scrollTop,
+      follow: body.scrollHeight - body.scrollTop - body.clientHeight < 24,
+    });
+  }
   target.innerHTML = assistantBlocksHtml(item);
+  for (const details of target.querySelectorAll<HTMLDetailsElement>("details.thinking[data-key]")) {
+    details.addEventListener("toggle", () => {
+      openThinkingState.set(details.dataset.key || "", details.open);
+    });
+  }
+  for (const body of target.querySelectorAll<HTMLElement>(".thinking-body[data-block]")) {
+    const saved = scrolls.get(body.dataset.block || "");
+    if (!saved) continue;
+    body.scrollTop = saved.follow ? body.scrollHeight : saved.top;
+  }
 }
 
 function scheduleAssistant(id: string): void {
@@ -185,9 +263,24 @@ function scheduleAssistant(id: string): void {
 function buildAssistantItem(item: AssistantItem): HTMLElement {
   const wrap = div("msg assistant");
   wrap.dataset.id = item.id;
-  wrap.innerHTML = `<div class="avatar" aria-hidden="true">P</div><div class="msg-body"><div class="assistant-blocks"></div></div>`;
-  const body = wrap.querySelector(".assistant-blocks");
-  if (body instanceof HTMLElement) renderAssistantBody(item, body);
+  if (logoSrc) {
+    const avatar = document.createElement("img");
+    avatar.className = "avatar";
+    avatar.src = logoSrc;
+    avatar.alt = "";
+    avatar.setAttribute("aria-hidden", "true");
+    wrap.appendChild(avatar);
+  } else {
+    const fallback = div("avatar avatar-fallback");
+    fallback.setAttribute("aria-hidden", "true");
+    fallback.textContent = "P";
+    wrap.appendChild(fallback);
+  }
+  const body = div("msg-body");
+  const blocks = div("assistant-blocks");
+  body.appendChild(blocks);
+  wrap.appendChild(body);
+  renderAssistantBody(item, blocks);
   return wrap;
 }
 
@@ -265,7 +358,7 @@ function statusIcon(status: ToolItem["status"]): string {
 function appendPre(container: HTMLElement, text: string, className = "tool-output", max = 30_000): void {
   const pre = document.createElement("pre");
   pre.className = className;
-  pre.textContent = truncate(text, max);
+  pre.textContent = truncate(stripTerminalCodes(text), max);
   container.appendChild(pre);
 }
 
@@ -357,10 +450,9 @@ function buildToolItem(item: ToolItem): HTMLElement {
   const display = toolDisplay(item);
   const details = document.createElement("details");
   details.className = `tool-card ${item.status}`;
-  const defaultOpen =
-    item.status === "running" || item.status === "error" || item.name === "edit" || item.name === "write";
-  if (!openToolState.has(item.id) && defaultOpen) openToolState.set(item.id, true);
-  details.open = openToolState.has(item.id) ? !!openToolState.get(item.id) : defaultOpen;
+  // Tool activity (run/read/edit/...) is collapsed by default; users expand
+  // the ones they want to inspect, and that choice is remembered.
+  details.open = openToolState.get(item.id) ?? false;
   details.addEventListener("toggle", () => openToolState.set(item.id, details.open));
 
   const summary = document.createElement("summary");
@@ -565,60 +657,198 @@ const THINKING_TITLES: Record<string, string> = {
   max: "Max",
 };
 
-function setSelectTitle(select: HTMLSelectElement, text: string): void {
-  select.title = text;
-  const wrap = select.closest(".select-wrap");
-  if (wrap instanceof HTMLElement) wrap.title = text;
+interface PickerOption {
+  value: string;
+  label: string;
+  title?: string;
+}
+
+const pickers: Picker[] = [];
+
+function closeAllPickers(): void {
+  for (const picker of pickers) picker.close();
+}
+
+/** Dropdown used by the model and thinking-level controls. Opens upward. */
+class Picker {
+  private options: PickerOption[] = [];
+  private selected = "";
+  private open = false;
+  private items: HTMLButtonElement[] = [];
+
+  constructor(
+    private readonly root: HTMLElement,
+    private readonly trigger: HTMLButtonElement,
+    private readonly labelEl: HTMLElement,
+    private readonly menuEl: HTMLElement,
+    private readonly onSelect: (value: string) => void
+  ) {
+    this.trigger.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (!this.trigger.disabled) this.toggle();
+    });
+    this.trigger.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        this.openMenu();
+      } else if (event.key === "Escape") {
+        this.close();
+      }
+    });
+    this.menuEl.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        this.close();
+        this.trigger.focus();
+        return;
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        this.moveFocus(event.key === "ArrowDown" ? 1 : -1);
+      }
+    });
+    // Keep clicks inside the picker from reaching the document close handler.
+    this.root.addEventListener("click", (event) => event.stopPropagation());
+    pickers.push(this);
+  }
+
+  setOptions(options: PickerOption[], selected: string): void {
+    this.options = options;
+    this.selected = selected;
+    if (this.open) this.renderMenu();
+  }
+
+  setLabel(text: string): void {
+    this.labelEl.textContent = text;
+  }
+
+  setTitle(title: string): void {
+    this.trigger.title = title;
+    this.root.title = title;
+  }
+
+  setDisabled(disabled: boolean): void {
+    this.trigger.disabled = disabled;
+    if (disabled) this.close();
+  }
+
+  close(): void {
+    if (!this.open) return;
+    this.open = false;
+    this.menuEl.classList.add("hidden");
+    this.root.classList.remove("open");
+    this.trigger.setAttribute("aria-expanded", "false");
+  }
+
+  private toggle(): void {
+    if (this.open) this.close();
+    else this.openMenu();
+  }
+
+  private openMenu(): void {
+    if (this.trigger.disabled) return;
+    closeAllPickers();
+    closeMenu();
+    this.open = true;
+    this.renderMenu();
+    this.menuEl.classList.remove("hidden");
+    this.root.classList.add("open");
+    this.trigger.setAttribute("aria-expanded", "true");
+    this.focusSelected();
+  }
+
+  private renderMenu(): void {
+    this.menuEl.innerHTML = "";
+    this.items = [];
+    for (const option of this.options) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "picker-item";
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", String(option.value === this.selected));
+      if (option.value === this.selected) item.classList.add("selected");
+      if (option.title) item.title = option.title;
+      item.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.pick(option);
+      });
+      const label = document.createElement("span");
+      label.className = "picker-item-label";
+      label.textContent = option.label;
+      const check = document.createElement("span");
+      check.className = "check";
+      check.textContent = "✓";
+      item.append(label, check);
+      this.menuEl.appendChild(item);
+      this.items.push(item);
+    }
+  }
+
+  private pick(option: PickerOption): void {
+    this.selected = option.value;
+    this.setLabel(option.label);
+    this.close();
+    this.trigger.focus();
+    this.onSelect(option.value);
+  }
+
+  private focusSelected(): void {
+    const index = this.options.findIndex((option) => option.value === this.selected);
+    const item = this.items[index >= 0 ? index : 0];
+    if (item) {
+      item.focus();
+      item.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  private moveFocus(direction: number): void {
+    const current = this.items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = Math.min(this.items.length - 1, Math.max(0, current + direction));
+    this.items[next]?.focus();
+  }
 }
 
 function renderModelSelect(): void {
-  modelSelect.innerHTML = "";
   if (!ui.models.length) {
-    const option = document.createElement("option");
-    option.value = "";
-    option.textContent = ui.status === "starting" ? "Loading..." : "No models";
-    modelSelect.appendChild(option);
-    modelSelect.disabled = true;
-    setSelectTitle(modelSelect, option.textContent || "");
+    modelPicker.setOptions([], "");
+    modelPicker.setDisabled(true);
+    modelPicker.setLabel(ui.status === "starting" ? "Loading..." : "No models");
+    modelPicker.setTitle("Model");
     return;
   }
-  modelSelect.disabled = false;
   const currentKey = ui.model ? `${ui.model.provider}\u0000${ui.model.id}` : "";
-  let matched = false;
-  for (const model of ui.models) {
-    const option = document.createElement("option");
-    option.value = `${model.provider}\u0000${model.id}`;
-    option.textContent = model.name && model.name !== model.id ? model.name : model.id;
-    option.title = `${model.provider}/${model.id}`;
-    if (option.value === currentKey) matched = true;
-    modelSelect.appendChild(option);
+  const options: PickerOption[] = ui.models.map((model) => ({
+    value: `${model.provider}\u0000${model.id}`,
+    label: model.name && model.name !== model.id ? model.name : model.id,
+    title: `${model.provider}/${model.id}`,
+  }));
+  if (currentKey && ui.model && !options.some((option) => option.value === currentKey)) {
+    options.push({ value: currentKey, label: ui.model.id, title: ui.model.id });
   }
-  if (!matched && ui.model) {
-    const option = document.createElement("option");
-    option.value = currentKey;
-    option.textContent = `${ui.model.id}`;
-    modelSelect.appendChild(option);
-  }
-  if (currentKey) modelSelect.value = currentKey;
-  const current = ui.models.find((model) => `${model.provider}\u0000${model.id}` === currentKey);
-  const label = current ? `${current.name || current.id}\n${current.provider}/${current.id}` : ui.model?.id || "Model";
-  setSelectTitle(modelSelect, `Model: ${label}`);
+  modelPicker.setDisabled(false);
+  modelPicker.setOptions(options, currentKey);
+  const current =
+    ui.models.find((model) => `${model.provider}\u0000${model.id}` === currentKey) ||
+    (!currentKey ? ui.models[0] : undefined);
+  modelPicker.setLabel(current ? current.name || current.id : ui.model?.id || "Model");
+  const label = current
+    ? `${current.name || current.id}\n${current.provider}/${current.id}`
+    : ui.model?.id || "Model";
+  modelPicker.setTitle(`Model: ${label}`);
 }
 
 function renderThinkingSelect(): void {
-  thinkingSelect.innerHTML = "";
   const levels = ui.thinkingLevels.length ? ui.thinkingLevels : ["off", "low", "medium", "high"];
-  for (const level of levels) {
-    const option = document.createElement("option");
-    option.value = level;
-    option.textContent = THINKING_LABELS[level] || level;
-    option.title = THINKING_TITLES[level] || level;
-    thinkingSelect.appendChild(option);
-  }
-  if (ui.thinkingLevel) thinkingSelect.value = ui.thinkingLevel;
-  thinkingSelect.disabled = levels.length <= 1;
   const current = ui.thinkingLevel || levels[0] || "";
-  setSelectTitle(thinkingSelect, `Thinking effort: ${THINKING_TITLES[current] || current}`);
+  const options: PickerOption[] = levels.map((level) => ({
+    value: level,
+    label: THINKING_LABELS[level] || level,
+    title: THINKING_TITLES[level] || level,
+  }));
+  thinkingPicker.setOptions(options, current);
+  thinkingPicker.setDisabled(levels.length <= 1);
+  thinkingPicker.setLabel(THINKING_LABELS[current] || current || "Thinking");
+  thinkingPicker.setTitle(`Thinking effort: ${THINKING_TITLES[current] || current}`);
 }
 
 function renderStatus(): void {
@@ -689,6 +919,7 @@ function renderContexts(): void {
       contexts.splice(index, 1);
       renderContexts();
       inputEl.focus();
+      saveWebviewState();
     });
     chip.append(label, remove);
     contextsEl.appendChild(chip);
@@ -702,11 +933,12 @@ function addContext(context: ChatContext): void {
   }
   contexts.push(context);
   renderContexts();
+  saveWebviewState();
 }
 
 function autoResize(): void {
   inputEl.style.height = "auto";
-  const next = Math.min(220, Math.max(24, inputEl.scrollHeight));
+  const next = Math.min(220, Math.max(32, inputEl.scrollHeight));
   inputEl.style.height = `${next}px`;
   inputPlaceholderEl.classList.toggle("hidden", inputEl.value.length > 0);
 }
@@ -730,6 +962,132 @@ function closeMenu(): void {
   menuEl.innerHTML = "";
 }
 
+interface FileIconSpec {
+  label: string;
+  background: string;
+  color?: string;
+}
+
+/** Colored extension badges for the @ mention menu, VS Code style. */
+const FILE_ICONS: Record<string, FileIconSpec> = {
+  ts: { label: "TS", background: "#3178c6" },
+  tsx: { label: "TS", background: "#3178c6" },
+  mts: { label: "TS", background: "#3178c6" },
+  cts: { label: "TS", background: "#3178c6" },
+  js: { label: "JS", background: "#d4b106", color: "#1f1f1f" },
+  jsx: { label: "JS", background: "#d4b106", color: "#1f1f1f" },
+  mjs: { label: "JS", background: "#d4b106", color: "#1f1f1f" },
+  cjs: { label: "JS", background: "#d4b106", color: "#1f1f1f" },
+  json: { label: "{}", background: "#b8a02c", color: "#1f1f1f" },
+  jsonc: { label: "{}", background: "#b8a02c", color: "#1f1f1f" },
+  md: { label: "MD", background: "#519aba" },
+  mdx: { label: "MD", background: "#519aba" },
+  py: { label: "PY", background: "#3572a5" },
+  rs: { label: "RS", background: "#b7410e" },
+  go: { label: "GO", background: "#00add8", color: "#10242b" },
+  java: { label: "J", background: "#b07219" },
+  kt: { label: "KT", background: "#a97bff", color: "#1f1f1f" },
+  c: { label: "C", background: "#5c6bc0" },
+  h: { label: "H", background: "#5c6bc0" },
+  cpp: { label: "C+", background: "#5c6bc0" },
+  cc: { label: "C+", background: "#5c6bc0" },
+  cxx: { label: "C+", background: "#5c6bc0" },
+  hpp: { label: "H+", background: "#5c6bc0" },
+  cs: { label: "C#", background: "#68217a" },
+  css: { label: "#", background: "#519aba" },
+  scss: { label: "S", background: "#c6538c" },
+  sass: { label: "S", background: "#c6538c" },
+  less: { label: "L", background: "#1d365d" },
+  html: { label: "<>", background: "#e37933" },
+  htm: { label: "<>", background: "#e37933" },
+  vue: { label: "V", background: "#41b883", color: "#10242b" },
+  svelte: { label: "S", background: "#ff3e00" },
+  xml: { label: "<>", background: "#e37933" },
+  svg: { label: "SVG", background: "#a074c4" },
+  png: { label: "IMG", background: "#a074c4" },
+  jpg: { label: "IMG", background: "#a074c4" },
+  jpeg: { label: "IMG", background: "#a074c4" },
+  gif: { label: "IMG", background: "#a074c4" },
+  webp: { label: "IMG", background: "#a074c4" },
+  ico: { label: "IMG", background: "#a074c4" },
+  bmp: { label: "IMG", background: "#a074c4" },
+  sh: { label: "$", background: "#4e9a06" },
+  bash: { label: "$", background: "#4e9a06" },
+  zsh: { label: "$", background: "#4e9a06" },
+  fish: { label: "$", background: "#4e9a06" },
+  ps1: { label: "PS", background: "#012456" },
+  bat: { label: "B", background: "#4e9a06" },
+  cmd: { label: "B", background: "#4e9a06" },
+  yml: { label: "Y", background: "#9d6db3" },
+  yaml: { label: "Y", background: "#9d6db3" },
+  toml: { label: "T", background: "#9d6db3" },
+  ini: { label: "I", background: "#9d6db3" },
+  conf: { label: "C", background: "#6d8086" },
+  env: { label: "ENV", background: "#6d8086" },
+  sql: { label: "DB", background: "#dad8d8", color: "#1f1f1f" },
+  rb: { label: "RB", background: "#701516" },
+  php: { label: "PH", background: "#4f5d95" },
+  swift: { label: "SW", background: "#f05138" },
+  lua: { label: "LU", background: "#000080" },
+  lock: { label: "LK", background: "#6e7681" },
+  txt: { label: "T", background: "#6e7681" },
+};
+
+const loadedIconFonts = new Set<string>();
+
+/** Injects the @font-face rules used by icon themes with font glyphs (e.g. Seti). */
+function ensureFileIconFonts(fonts: FileIconFont[]): void {
+  for (const font of fonts) {
+    if (!font.fontId || loadedIconFonts.has(font.fontId)) continue;
+    loadedIconFonts.add(font.fontId);
+    const style = document.createElement("style");
+    style.dataset.pigFileIconFont = font.fontId;
+    style.textContent = `@font-face{font-family:"${font.family}";src:url("${font.uri}") format("${
+      font.format || "woff"
+    }");font-display:block;}`;
+    document.head.appendChild(style);
+  }
+}
+
+function fileIcon(entry: { path: string; icon?: FileIconInfo }): HTMLElement {
+  const resolved = entry.icon;
+  if (resolved?.kind === "font" && resolved.family && resolved.character) {
+    const glyph = document.createElement("span");
+    glyph.className = "menu-file-icon glyph";
+    glyph.style.fontFamily = `"${resolved.family}"`;
+    if (resolved.color) glyph.style.color = resolved.color;
+    glyph.textContent = resolved.character;
+    return glyph;
+  }
+  if (resolved?.kind === "image" && resolved.uri) {
+    const image = document.createElement("img");
+    image.className = "menu-file-icon image";
+    image.src = resolved.uri;
+    image.alt = "";
+    image.loading = "lazy";
+    return image;
+  }
+
+  // Fallback badges when no icon theme (or no icon for this file type) is available.
+  const name = basename(entry.path).toLowerCase();
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 ? name.slice(dot + 1) : "";
+  const icon = document.createElement("span");
+  icon.className = "menu-file-icon";
+  const spec = FILE_ICONS[ext];
+  if (spec) {
+    icon.textContent = spec.label;
+    icon.style.background = spec.background;
+    if (spec.color) icon.style.color = spec.color;
+    if (spec.label.length > 2) icon.classList.add("wide");
+    return icon;
+  }
+  icon.classList.add("plain");
+  icon.innerHTML =
+    '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" opacity=".85" d="M4.5 1.5h4.6L12.5 4.9v9.1a.5.5 0 0 1-.5.5H4.5a.5.5 0 0 1-.5-.5v-12a.5.5 0 0 1 .5-.5Z"/><path fill="currentColor" opacity=".45" d="M9.3 2.4v2.8h2.8L9.3 2.4Z"/></svg>';
+  return icon;
+}
+
 function renderMenu(): void {
   menuEl.innerHTML = "";
   if (!menuMode || !menuEntries.length) {
@@ -749,13 +1107,10 @@ function renderMenu(): void {
       description.textContent = entry.description || (entry.builtin ? "" : "PiG command");
       row.append(name, description);
     } else {
-      const icon = document.createElement("span");
-      icon.className = "menu-icon";
-      icon.textContent = "▤";
       const name = document.createElement("span");
       name.className = "menu-name file";
       name.textContent = entry.path;
-      row.append(icon, name);
+      row.append(fileIcon(entry), name);
     }
     row.addEventListener("mousedown", (event) => event.preventDefault());
     row.addEventListener("click", () => applyMenuEntry(index));
@@ -847,6 +1202,7 @@ function insertText(text: string, at?: number): void {
   inputEl.setSelectionRange(position, position);
   autoResize();
   inputEl.focus();
+  saveWebviewState();
 }
 
 function updateMenusFromInput(): void {
@@ -885,6 +1241,7 @@ function submit(): void {
   autoResize();
   closeMenu();
   inputEl.focus();
+  saveWebviewState();
 }
 
 /* -------------------------------- Host events ------------------------------- */
@@ -898,6 +1255,15 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
       items = message.items;
       liveBlocks.clear();
       renderAll();
+      if (!restoredScroll) {
+        restoredScroll = true;
+        if (typeof savedState.scrollTop === "number" && savedState.pinnedToBottom === false) {
+          messagesEl.scrollTop = savedState.scrollTop;
+          updateJumpButton();
+        }
+        savedState.scrollTop = undefined;
+        savedState.pinnedToBottom = undefined;
+      }
       renderModelSelect();
       renderThinkingSelect();
       renderStatus();
@@ -959,7 +1325,8 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
       break;
     case "mention.results":
       if (menuMode === "mention" && message.query === mentionQuery) {
-        menuEntries = message.items.map((path) => ({ kind: "file", path }));
+        ensureFileIconFonts(message.fonts || []);
+        menuEntries = message.items.map((item) => ({ kind: "file", path: item.path, icon: item.icon }));
         menuIndex = 0;
         renderMenu();
       }
@@ -994,6 +1361,7 @@ settingsBtn.addEventListener("click", () => vscode.postMessage({ t: "openSetting
 inputEl.addEventListener("input", () => {
   autoResize();
   updateMenusFromInput();
+  saveWebviewState();
 });
 
 inputEl.addEventListener("keydown", (event) => {
@@ -1039,21 +1407,27 @@ inputEl.addEventListener("blur", () => {
   }, 150);
 });
 
-modelSelect.addEventListener("change", () => {
-  const [provider, id] = modelSelect.value.split("\u0000");
+const modelPicker = new Picker(modelPickerEl, modelTrigger, modelLabelEl, modelMenuEl, (value) => {
+  const [provider, id] = value.split("\u0000");
   if (provider !== undefined && id !== undefined) {
     vscode.postMessage({ t: "setModel", provider, id });
-    setSelectTitle(modelSelect, `Model: ${modelSelect.selectedOptions[0]?.textContent || id}\n${provider}/${id}`);
   }
 });
 
-thinkingSelect.addEventListener("change", () => {
-  vscode.postMessage({ t: "setThinking", level: thinkingSelect.value });
-  const level = thinkingSelect.value;
-  setSelectTitle(thinkingSelect, `Thinking effort: ${THINKING_TITLES[level] || level}`);
-});
+const thinkingPicker = new Picker(
+  thinkingPickerEl,
+  thinkingTrigger,
+  thinkingLabelEl,
+  thinkingMenuEl,
+  (value) => {
+    vscode.postMessage({ t: "setThinking", level: value });
+  }
+);
 
-messagesEl.addEventListener("scroll", updateJumpButton);
+messagesEl.addEventListener("scroll", () => {
+  updateJumpButton();
+  saveWebviewState(true);
+});
 jumpEl.addEventListener("click", () => scrollToBottom(true));
 
 emptyEl.addEventListener("click", (event) => {
@@ -1101,11 +1475,13 @@ listEl.addEventListener("click", (event) => {
 });
 
 document.addEventListener("click", (event) => {
+  closeAllPickers();
   if (!composerEl.contains(event.target as Node)) closeMenu();
 });
 
 /* ---------------------------------- Init ----------------------------------- */
 
+inputEl.value = savedState.draft || "";
 renderModelSelect();
 renderThinkingSelect();
 renderStatus();

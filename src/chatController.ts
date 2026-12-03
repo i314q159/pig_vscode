@@ -3,8 +3,10 @@ import * as fsPromises from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { FileIconTheme } from "./fileIcons";
 import { PigRpcClient } from "./pigRpc";
 import {
+  AssistantItem,
   ChatContext,
   ChatItem,
   HostMessage,
@@ -101,12 +103,17 @@ export class ChatController {
     autoScroll: true,
   };
 
-  private currentAssistant?: { itemId: string; blocks: Map<number, { type: "text" | "thinking"; text: string }> };
+  private currentAssistant?: {
+    itemId: string;
+    item: AssistantItem;
+    blocks: Map<number, { type: "text" | "thinking"; text: string; done?: boolean }>;
+  };
   private toolItemIds = new Map<string, string>();
   private bashItemIds = new Map<string, string>();
   private requestItems = new Map<string, RequestItem>();
   private streamedAssistantText = new Set<string>();
   private fileList?: string[];
+  private fileIcons?: FileIconTheme;
   private extensionStatus = new Map<string, string>();
 
   constructor(
@@ -139,6 +146,7 @@ export class ChatController {
 
     this.disposeListeners.push(
       vscode.workspace.onDidChangeConfiguration((event) => {
+        if (event.affectsConfiguration("workbench.iconTheme")) this.fileIcons = undefined;
         if (!event.affectsConfiguration("pig")) return;
         const updated = vscode.workspace.getConfiguration("pig");
         this.state.showThinking = updated.get<boolean>("showThinking", true);
@@ -169,6 +177,7 @@ export class ChatController {
   attach(webview: vscode.Webview): void {
     this.webview = webview;
     this.webviewReady = false;
+    void this.ensureFileIconTheme()?.ensureLoaded();
     this.disposeListeners.push(
       webview.onDidReceiveMessage((message: WebviewMessage) => {
         void this.handleWebviewMessage(message);
@@ -179,6 +188,7 @@ export class ChatController {
   detach(): void {
     this.webview = undefined;
     this.webviewReady = false;
+    this.fileIcons = undefined;
   }
 
   private post(message: HostMessage): void {
@@ -1300,15 +1310,27 @@ export class ChatController {
   }
 
   private beginAssistant(): void {
-    const item = {
-      kind: "assistant" as const,
+    const item: AssistantItem = {
+      kind: "assistant",
       id: nextId("assistant"),
       blocks: [],
       streaming: true,
     };
-    this.currentAssistant = { itemId: item.id, blocks: new Map() };
+    this.currentAssistant = { itemId: item.id, item, blocks: new Map() };
     this.streamedAssistantText.add(item.id);
     this.pushItem(item);
+  }
+
+  /**
+   * Mirrors the in-flight streaming blocks onto the chat item so a snapshot
+   * (for example after a webview hot reload) contains the partial reply.
+   */
+  private syncAssistantItem(): void {
+    const current = this.currentAssistant;
+    if (!current) return;
+    current.item.blocks = [...current.blocks.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([, block]) => ({ type: block.type, text: block.text, streaming: !block.done }));
   }
 
   private handleAssistantUpdate(event: any): void {
@@ -1324,6 +1346,7 @@ export class ChatController {
 
     if (update.type.endsWith("_start")) {
       current.blocks.set(index, { type, text: "" });
+      this.syncAssistantItem();
       this.post({
         t: "assistant.delta",
         id: current.itemId,
@@ -1350,6 +1373,7 @@ export class ChatController {
       }
       const delta = typeof update.delta === "string" ? update.delta : "";
       block.text += delta;
+      this.syncAssistantItem();
       this.post({
         t: "assistant.delta",
         id: current.itemId,
@@ -1361,7 +1385,11 @@ export class ChatController {
     }
     if (update.type.endsWith("_end")) {
       const block = current.blocks.get(index);
-      if (block && typeof update.content === "string") block.text = update.content;
+      if (block) {
+        if (typeof update.content === "string") block.text = update.content;
+        block.done = true;
+      }
+      this.syncAssistantItem();
       this.post({
         t: "assistant.delta",
         id: current.itemId,
@@ -1600,6 +1628,15 @@ export class ChatController {
     this.postWhenReady({ t: "focusComposer" });
   }
 
+  private ensureFileIconTheme(): FileIconTheme | undefined {
+    if (!this.webview) return undefined;
+    if (!this.fileIcons) {
+      const webview = this.webview;
+      this.fileIcons = new FileIconTheme((uri) => webview.asWebviewUri(uri));
+    }
+    return this.fileIcons;
+  }
+
   private async workspaceFiles(): Promise<string[]> {
     if (this.fileList) return this.fileList;
     const found = await vscode.workspace.findFiles(
@@ -1627,7 +1664,13 @@ export class ChatController {
       if (score > 0) scored.push({ path: file, score: score - file.length / 1000 });
     }
     scored.sort((a, b) => b.score - a.score);
-    this.post({ t: "mention.results", query, items: scored.slice(0, 50).map((entry) => entry.path) });
+    const icons = this.ensureFileIconTheme();
+    if (icons) await icons.ensureLoaded().catch(() => undefined);
+    const items = scored.slice(0, 50).map((entry) => {
+      const icon = icons?.iconFor(entry.path);
+      return icon ? { path: entry.path, icon } : { path: entry.path };
+    });
+    this.post({ t: "mention.results", query, items, fonts: icons?.fontInfos() });
   }
 
   /* --------------------------------- Helpers ------------------------------- */

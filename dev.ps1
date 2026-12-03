@@ -1,5 +1,5 @@
 # Build the extension from source and install the resulting VSIX into VS Code.
-# Usage: .\build-install.ps1
+# Usage: .\dev.ps1
 
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
@@ -27,8 +27,7 @@ $manifest = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'package.json
 $vsixName = '{0}-{1}.vsix' -f $manifest.name, $manifest.version
 $vsixPath = Join-Path $PSScriptRoot $vsixName
 
-Invoke-Step 'Compiling extension and webview' { npm run compile }
-
+# vsce package runs the vscode:prepublish script, which builds with --production.
 Invoke-Step 'Packaging VSIX' { npx --yes '@vscode/vsce' package }
 
 if (-not (Test-Path -LiteralPath $vsixPath)) {

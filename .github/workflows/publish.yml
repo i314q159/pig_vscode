@@ -18,7 +18,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          # Reuses ~/.npm (including the npx cache) between runs.
+          cache: npm
 
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
 
-      - run: npx @vscode/vsce publish --oidc
+      # vsce publish runs vscode:prepublish, which builds with esbuild --production.
+      # Runtime dependencies are bundled into dist/media, so --no-dependencies
+      # skips vsce's slow npm/yarn dependency walk.
+      - run: npx --yes @vscode/vsce publish --oidc --no-dependencies

@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { ChatController } from "./chatController";
+import { fileIconThemeRoots } from "./fileIcons";
 
 export class ChatViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = "pig.chatView";
@@ -17,7 +18,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const webview = webviewView.webview;
     webview.options = {
       enableScripts: true,
-      localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, "media")],
+      // Allow the webview to load icons/fonts from the user's icon theme extension.
+      localResourceRoots: [
+        vscode.Uri.joinPath(this.extensionUri, "media"),
+        ...fileIconThemeRoots(),
+      ],
     };
     webview.html = this.getHtml(webview);
     this.controller.attach(webview);
@@ -33,7 +38,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       vscode.Uri.joinPath(this.extensionUri, "media", "chat.css")
     );
     const logoSrc = webview.asWebviewUri(
-      vscode.Uri.joinPath(this.extensionUri, "media", "pig-logo.svg")
+      vscode.Uri.joinPath(this.extensionUri, "media", "pig-icon.png")
     );
     const csp = [
       "default-src 'none'",
@@ -53,7 +58,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   <title>PiG</title>
 </head>
 <body>
-  <div id="app">
+  <div id="app" data-logo="${logoSrc}">
     <header class="topbar">
       <img class="brand-logo" src="${logoSrc}" alt="" aria-hidden="true" />
       <div class="brand">
@@ -97,28 +102,37 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       <div id="contexts" class="contexts"></div>
       <div id="menu" class="menu hidden" role="listbox"></div>
       <div class="input-shell">
-        <button class="attach-button" id="attach" title="Add file to context" aria-label="Add file">
-          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8 2.5a.75.75 0 0 1 .75.75v4h4a.75.75 0 0 1 0 1.5h-4v4a.75.75 0 0 1-1.5 0v-4h-4a.75.75 0 0 1 0-1.5h4v-4A.75.75 0 0 1 8 2.5Z"/></svg>
-        </button>
-        <div class="shell-controls">
-          <label class="select-wrap" title="Model">
-            <select id="model" class="mini-select" aria-label="Model"></select>
-          </label>
-          <label class="select-wrap thinking-pick" title="Thinking effort">
-            <select id="thinking" class="mini-select" aria-label="Thinking effort"></select>
-          </label>
-        </div>
         <div class="input-wrap">
           <div class="input-placeholder" id="inputPlaceholder" aria-hidden="true">
             <span class="input-placeholder-title">Ask PiG…</span>
-            <span class="input-placeholder-hint">@ to reference files, / for commands</span>
           </div>
           <textarea id="input" rows="1" aria-label="Message input"></textarea>
         </div>
-        <button class="send-button" id="send" title="Send (Enter)" aria-label="Send">
-          <svg id="sendIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 2.5a.75.75 0 0 1 .53.22l4.5 4.5a.75.75 0 1 1-1.06 1.06L8.75 5.06V13a.75.75 0 0 1-1.5 0V5.06L4.03 8.28a.75.75 0 0 1-1.06-1.06l4.5-4.5A.75.75 0 0 1 8 2.5Z"/></svg>
-          <svg id="stopIcon" class="hidden" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/></svg>
-        </button>
+        <div class="composer-toolbar">
+          <button class="attach-button" id="attach" title="Add file to context" aria-label="Add file">
+            <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>
+          </button>
+          <div class="shell-controls">
+            <div class="picker model-pick" id="modelPicker">
+              <button type="button" class="picker-trigger" id="modelTrigger" aria-haspopup="listbox" aria-expanded="false" aria-label="Model">
+                <span id="modelLabel">Model</span>
+              </button>
+              <div class="picker-menu hidden" id="modelMenu" role="listbox" aria-label="Model"></div>
+            </div>
+            <span class="control-divider" aria-hidden="true"></span>
+            <div class="picker thinking-pick" id="thinkingPicker">
+              <button type="button" class="picker-trigger" id="thinkingTrigger" aria-haspopup="listbox" aria-expanded="false" aria-label="Thinking effort">
+                <span id="thinkingLabel">Thinking</span>
+              </button>
+              <div class="picker-menu hidden" id="thinkingMenu" role="listbox" aria-label="Thinking effort"></div>
+            </div>
+          </div>
+          <div class="toolbar-spacer"></div>
+          <button class="send-button" id="send" title="Send (Enter)" aria-label="Send">
+            <svg id="sendIcon" viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.6M3.9 7.6 8 3.5l4.1 4.1"/></svg>
+            <svg id="stopIcon" class="hidden" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="4.5" y="4.5" width="7" height="7" rx="1.5" fill="currentColor"/></svg>
+          </button>
+        </div>
       </div>
       <div class="composer-bar">
         <div class="status-line">
