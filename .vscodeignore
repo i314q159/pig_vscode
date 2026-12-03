@@ -1,0 +1,15 @@
+.vscode/**
+src/**
+webview/**
+node_modules/**
+dist/**/*.map
+media/*.map
+out/**
+esbuild.js
+tsconfig.json
+.gitignore
+.github/**
+debug.log
+package-lock.json
+**/*.ts
+readme.txt

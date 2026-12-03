@@ -1,0 +1,240 @@
+{
+  "name": "pig-agent",
+  "displayName": "PiG Agent",
+  "description": "Use the PiG coding agent inside VS Code, with a Claude-Code-like chat experience.",
+  "version": "0.1.0",
+  "publisher": "i314q159",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/i314q159/pig_vscode.git"
+  },
+  "icon": "media/pig-icon.png",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "AI",
+    "Chat",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "pig",
+    "agent",
+    "ai",
+    "chat",
+    "claude"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onView:pig.chatView",
+    "onCommand:pig.newChat",
+    "onCommand:pig.focusChat",
+    "onCommand:pig.addSelection"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "pig",
+          "title": "PiG",
+          "icon": "media/pig.svg"
+        }
+      ]
+    },
+    "views": {
+      "pig": [
+        {
+          "id": "pig.chatView",
+          "name": "Chat",
+          "type": "webview"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "pig.newChat",
+        "title": "New Chat",
+        "category": "PiG",
+        "icon": "$(add)"
+      },
+      {
+        "command": "pig.focusChat",
+        "title": "Focus Chat",
+        "category": "PiG"
+      },
+      {
+        "command": "pig.resumeSession",
+        "title": "Resume Session...",
+        "category": "PiG",
+        "icon": "$(history)"
+      },
+      {
+        "command": "pig.addSelection",
+        "title": "Add Selection to PiG Chat",
+        "category": "PiG"
+      },
+      {
+        "command": "pig.explainSelection",
+        "title": "Explain Selection with PiG",
+        "category": "PiG"
+      },
+      {
+        "command": "pig.fixSelection",
+        "title": "Fix Selection with PiG",
+        "category": "PiG"
+      },
+      {
+        "command": "pig.abort",
+        "title": "Stop Current Run",
+        "category": "PiG"
+      },
+      {
+        "command": "pig.pickModel",
+        "title": "Select Model...",
+        "category": "PiG"
+      },
+      {
+        "command": "pig.restart",
+        "title": "Restart PiG Process",
+        "category": "PiG"
+      },
+      {
+        "command": "pig.openSettings",
+        "title": "Open Settings",
+        "category": "PiG"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "pig.focusChat",
+        "key": "ctrl+escape",
+        "mac": "cmd+escape"
+      },
+      {
+        "command": "pig.addSelection",
+        "key": "ctrl+alt+a",
+        "mac": "cmd+alt+a",
+        "when": "editorHasSelection"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "pig.newChat",
+          "when": "view == pig.chatView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "pig.resumeSession",
+          "when": "view == pig.chatView",
+          "group": "navigation@2"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "pig.addSelection",
+          "when": "editorHasSelection",
+          "group": "pig@1"
+        },
+        {
+          "command": "pig.explainSelection",
+          "when": "editorHasSelection",
+          "group": "pig@2"
+        },
+        {
+          "command": "pig.fixSelection",
+          "when": "editorHasSelection",
+          "group": "pig@3"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "pig.abort",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "PiG Agent",
+      "properties": {
+        "pig.executablePath": {
+          "type": "string",
+          "default": "pig",
+          "description": "Path to the pig executable. Use an absolute path if pig is not on PATH.",
+          "scope": "machine-overridable"
+        },
+        "pig.extraArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra command-line arguments passed to `pig --mode rpc`."
+        },
+        "pig.agentDir": {
+          "type": "string",
+          "default": "",
+          "description": "PiG agent directory (passed as --agent-dir). Leave empty to use the pig default (~/.pig/agent or PIG_CODING_AGENT_DIR)."
+        },
+        "pig.model": {
+          "type": "string",
+          "default": "",
+          "description": "Default model, for example provider/model-id. Leave empty to use the model from the PiG configuration."
+        },
+        "pig.thinkingLevel": {
+          "type": "string",
+          "enum": [
+            "",
+            "off",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "default": "",
+          "description": "Initial thinking level for new sessions."
+        },
+        "pig.projectTrust": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "always",
+            "never"
+          ],
+          "default": "ask",
+          "description": "How to treat project-local .pig configuration (settings, extensions, skills, prompts) when starting PiG. RPC mode cannot show PiG's own trust prompt."
+        },
+        "pig.showThinking": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the model's thinking blocks in the chat."
+        },
+        "pig.autoScroll": {
+          "type": "boolean",
+          "default": true,
+          "description": "Keep the chat scrolled to the latest message while the agent replies."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "vscode:prepublish": "npm run compile",
+    "package": "npx --yes @vscode/vsce package"
+  },
+  "dependencies": {
+    "dompurify": "^3.2.4",
+    "highlight.js": "^11.11.1",
+    "marked": "^15.0.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.1",
+    "@types/vscode": "^1.95.0",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.3"
+  }
+}

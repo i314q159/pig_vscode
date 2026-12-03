@@ -1,0 +1,9 @@
+node_modules/
+dist/
+media/chat.js
+media/chat.css
+media/*.map
+out/
+*.vsix
+*.log
+.DS_Store

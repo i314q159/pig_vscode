@@ -1,0 +1,144 @@
+import * as vscode from "vscode";
+import { ChatController } from "./chatController";
+
+export class ChatViewProvider implements vscode.WebviewViewProvider {
+  public static readonly viewType = "pig.chatView";
+
+  constructor(
+    private readonly controller: ChatController,
+    private readonly extensionUri: vscode.Uri
+  ) {}
+
+  resolveWebviewView(
+    webviewView: vscode.WebviewView,
+    _context: vscode.WebviewViewResolveContext,
+    _token: vscode.CancellationToken
+  ): void {
+    const webview = webviewView.webview;
+    webview.options = {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, "media")],
+    };
+    webview.html = this.getHtml(webview);
+    this.controller.attach(webview);
+    webviewView.onDidDispose(() => this.controller.detach());
+  }
+
+  private getHtml(webview: vscode.Webview): string {
+    const nonce = getNonce();
+    const scriptUri = webview.asWebviewUri(
+      vscode.Uri.joinPath(this.extensionUri, "media", "chat.js")
+    );
+    const styleUri = webview.asWebviewUri(
+      vscode.Uri.joinPath(this.extensionUri, "media", "chat.css")
+    );
+    const logoSrc = webview.asWebviewUri(
+      vscode.Uri.joinPath(this.extensionUri, "media", "pig-logo.svg")
+    );
+    const csp = [
+      "default-src 'none'",
+      `img-src ${webview.cspSource} data: blob:`,
+      `style-src ${webview.cspSource} 'unsafe-inline'`,
+      `font-src ${webview.cspSource}`,
+      `script-src 'nonce-${nonce}'`,
+    ].join("; ");
+
+    return /* html */ `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="${csp}" />
+  <link rel="stylesheet" href="${styleUri}" />
+  <title>PiG</title>
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <img class="brand-logo" src="${logoSrc}" alt="" aria-hidden="true" />
+      <div class="brand">
+        <span class="brand-name">PiG</span>
+        <span class="session-name" id="sessionName"></span>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-button" id="newChat" title="New chat" aria-label="New chat">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 2.5a.75.75 0 0 1 .75.75v4h4a.75.75 0 0 1 0 1.5h-4v4a.75.75 0 0 1-1.5 0v-4h-4a.75.75 0 0 1 0-1.5h4v-4A.75.75 0 0 1 8 2.5Z"/></svg>
+        </button>
+        <button class="icon-button" id="history" title="Session history" aria-label="Session history">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2Zm0 1.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Zm0 1.5a.75.75 0 0 1 .75.75v2.44l1.72 1.15a.75.75 0 1 1-.83 1.25L7.5 8.55A.75.75 0 0 1 7.25 8V5.75A.75.75 0 0 1 8 5Z"/></svg>
+        </button>
+        <button class="icon-button" id="settings" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M2.75 4.5h4.4a.75.75 0 0 1 0 1.5h-4.4a.75.75 0 0 1 0-1.5Zm7.1 0h3.4a.75.75 0 0 1 0 1.5h-3.4a.75.75 0 0 1 0-1.5ZM5.5 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM4.5 5.5a1 1 0 1 1 2 0 1 1 0 0 1-2 0ZM2.75 10h2.4a.75.75 0 0 1 0 1.5h-2.4a.75.75 0 0 1 0-1.5Zm5.1 0h5.4a.75.75 0 0 1 0 1.5h-5.4a.75.75 0 0 1 0-1.5ZM11 8.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Zm-1 2.5a1 1 0 1 1 2 0 1 1 0 0 1-2 0Z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="messages" class="messages" role="log" aria-live="polite">
+      <div id="empty" class="empty">
+        <img class="empty-logo" src="${logoSrc}" alt="PiG" />
+        <h1>What can I help you with?</h1>
+        <p class="empty-sub">PiG can read code, edit files, run commands, and walk you through its thinking.</p>
+        <div class="suggestions">
+          <button class="suggestion" data-prompt="Give me a quick overview of this project: what it is, its tech stack, and directory structure.">Understand this project</button>
+          <button class="suggestion" data-prompt="Review the git changes in the current workspace and point out potential issues.">Review uncommitted changes</button>
+          <button class="suggestion" data-prompt="Add unit tests for the currently open file.">Write unit tests</button>
+          <button class="suggestion" data-prompt="Search the project for TODO and FIXME items and organize them by priority.">Organize TODOs</button>
+        </div>
+        <p class="empty-hint">Ctrl+Esc to open PiG anytime · Type @ to reference files · Type / for commands</p>
+      </div>
+      <div id="list" class="list"></div>
+    </main>
+
+    <button id="jump" class="jump hidden" title="Jump to latest message">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M8 3.5a.75.75 0 0 1 .53.22l4 4a.75.75 0 0 1-1.06 1.06L8.75 6.06V12a.75.75 0 0 1-1.5 0V6.06L4.53 8.78a.75.75 0 0 1-1.06-1.06l4-4A.75.75 0 0 1 8 3.5Z"/></svg>
+    </button>
+
+    <footer class="composer" id="composer">
+      <div id="contexts" class="contexts"></div>
+      <div id="menu" class="menu hidden" role="listbox"></div>
+      <div class="input-shell">
+        <button class="attach-button" id="attach" title="Add file to context" aria-label="Add file">
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8 2.5a.75.75 0 0 1 .75.75v4h4a.75.75 0 0 1 0 1.5h-4v4a.75.75 0 0 1-1.5 0v-4h-4a.75.75 0 0 1 0-1.5h4v-4A.75.75 0 0 1 8 2.5Z"/></svg>
+        </button>
+        <textarea id="input" rows="1" placeholder="Ask PiG...  @ to reference files, / for commands" aria-label="Message input"></textarea>
+        <button class="send-button" id="send" title="Send (Enter)" aria-label="Send">
+          <svg id="sendIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 2.5a.75.75 0 0 1 .53.22l4.5 4.5a.75.75 0 1 1-1.06 1.06L8.75 5.06V13a.75.75 0 0 1-1.5 0V5.06L4.03 8.28a.75.75 0 0 1-1.06-1.06l4.5-4.5A.75.75 0 0 1 8 2.5Z"/></svg>
+          <svg id="stopIcon" class="hidden" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/></svg>
+        </button>
+      </div>
+      <div class="composer-bar">
+        <div class="selectors">
+          <label class="select-wrap" title="Model">
+            <span class="select-label">Model</span>
+            <select id="model" class="mini-select"></select>
+          </label>
+          <label class="select-wrap" title="Thinking level">
+            <span class="select-label">Thinking</span>
+            <select id="thinking" class="mini-select"></select>
+          </label>
+        </div>
+        <div class="status-line">
+          <span id="status" class="status"></span>
+          <span id="queue" class="queue hidden"></span>
+          <span id="usage" class="usage"></span>
+        </div>
+      </div>
+      <div class="hint" id="hint">Enter to send · Shift+Enter for newline · @ files · / commands</div>
+    </footer>
+
+    <div id="toast" class="toast hidden" role="status"></div>
+  </div>
+  <script nonce="${nonce}" src="${scriptUri}"></script>
+</body>
+</html>`;
+  }
+}
+
+function getNonce(): string {
+  const possible = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  let text = "";
+  for (let i = 0; i < 32; i += 1) {
+    text += possible.charAt(Math.floor(Math.random() * possible.length));
+  }
+  return text;
+}

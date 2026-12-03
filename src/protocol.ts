@@ -1,0 +1,193 @@
+/**
+ * Types shared by the extension host and the chat webview.
+ * This file must stay free of runtime imports so the webview bundle can use it.
+ */
+
+export interface ModelInfo {
+  provider: string;
+  id: string;
+  name?: string;
+  contextWindow?: number;
+  reasoning?: boolean;
+}
+
+export interface SlashCommand {
+  name: string;
+  description?: string;
+  source?: string;
+}
+
+export interface UsageInfo {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  total: number;
+  cost: number;
+  /** Tokens currently in the model context, when known. */
+  contextTokens?: number;
+  contextWindow?: number;
+  /** 0..100 */
+  contextPercent?: number;
+}
+
+export interface QueueState {
+  steering: string[];
+  followUp: string[];
+}
+
+export type ChatItem =
+  | UserItem
+  | AssistantItem
+  | ToolItem
+  | NoteItem
+  | RequestItem;
+
+export interface UserItem {
+  kind: "user";
+  id: string;
+  text: string;
+  attachments?: string[];
+  queued?: boolean;
+}
+
+export interface AssistantBlock {
+  type: "text" | "thinking";
+  text: string;
+  /** True while this block is still streaming. */
+  streaming?: boolean;
+}
+
+export interface AssistantItem {
+  kind: "assistant";
+  id: string;
+  blocks: AssistantBlock[];
+  streaming?: boolean;
+  stopReason?: string;
+  error?: string;
+}
+
+export type ToolStatus = "pending" | "running" | "ok" | "error";
+
+export interface ToolItem {
+  kind: "tool";
+  id: string;
+  toolCallId: string;
+  name: string;
+  args: Record<string, any>;
+  status: ToolStatus;
+  output?: string;
+  isError?: boolean;
+  durationMs?: number;
+  details?: any;
+  /** true while the tool streams partial output */
+  streaming?: boolean;
+}
+
+export type NoteLevel = "info" | "warning" | "error" | "success" | "summary";
+
+export interface NoteItem {
+  kind: "note";
+  id: string;
+  level: NoteLevel;
+  text: string;
+}
+
+export interface RequestItem {
+  kind: "request";
+  id: string;
+  requestId: string;
+  method: "select" | "confirm" | "input" | "editor";
+  title: string;
+  message?: string;
+  options?: string[];
+  placeholder?: string;
+  prefill?: string;
+  timeout?: number;
+  resolved?: boolean;
+  answerLabel?: string;
+  cancelled?: boolean;
+}
+
+export interface UiState {
+  status: "starting" | "idle" | "streaming" | "error";
+  cwd?: string;
+  sessionId?: string;
+  sessionName?: string;
+  sessionFile?: string;
+  models: ModelInfo[];
+  model?: { provider: string; id: string };
+  thinkingLevel?: string;
+  thinkingLevels: string[];
+  commands: SlashCommand[];
+  queue: QueueState;
+  usage: UsageInfo;
+  /** Status text set by an extension through ctx.ui.setStatus. */
+  extensionStatus?: string;
+  showThinking: boolean;
+  autoScroll: boolean;
+  error?: string;
+}
+
+/* ----------------------------- Context items ----------------------------- */
+
+export interface ChatContext {
+  kind: "selection" | "file";
+  path: string;
+  text?: string;
+  startLine?: number;
+  endLine?: number;
+  languageId?: string;
+}
+
+/* --------------------------- Host -> webview ---------------------------- */
+
+export type HostMessage =
+  | { t: "snapshot"; state: UiState; items: ChatItem[] }
+  | { t: "status"; status: UiState["status"]; error?: string }
+  | { t: "state.patch"; patch: Partial<UiState> }
+  | { t: "items.add"; items: ChatItem[] }
+  | { t: "item.update"; item: ChatItem }
+  | { t: "items.clear" }
+  | {
+      t: "assistant.delta";
+      id: string;
+      blockIndex: number;
+      blockType: "text" | "thinking";
+      delta: string;
+      start?: boolean;
+      end?: boolean;
+    }
+  | { t: "toast"; level: "info" | "warning" | "error" | "success"; message: string }
+  | { t: "insertText"; text: string }
+  | { t: "focusComposer" }
+  | { t: "mention.results"; query: string; items: string[] }
+  | { t: "context.add"; context: ChatContext }
+  | { t: "scrollToBottom" };
+
+/* --------------------------- Webview -> host ---------------------------- */
+
+export type WebviewMessage =
+  | { t: "ready" }
+  | {
+      t: "send";
+      text: string;
+      contexts?: ChatContext[];
+    }
+  | { t: "stop" }
+  | { t: "newSession" }
+  | { t: "resumeSession" }
+  | { t: "pickModel" }
+  | { t: "setModel"; provider: string; id: string }
+  | { t: "setThinking"; level: string }
+  | { t: "respond"; id: string; value?: string; confirmed?: boolean; cancelled?: boolean }
+  | { t: "openFile"; path: string; search?: string }
+  | { t: "pickFiles" }
+  | { t: "searchFiles"; query: string }
+  | { t: "removeContext"; path: string }
+  | { t: "command"; name: string; arg?: string }
+  | { t: "openSettings" }
+  | { t: "copy"; text: string }
+  | { t: "openLink"; url: string }
+  | { t: "compact" }
+  | { t: "newSessionWithPrompt"; text: string };
