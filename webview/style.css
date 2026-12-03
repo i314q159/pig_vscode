@@ -942,8 +942,8 @@ body {
 .composer {
   position: relative;
   flex: 0 0 auto;
-  padding: 8px 10px 6px;
-  border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.2));
+  padding: 10px 12px 8px;
+  border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.18));
   background: var(--vscode-sideBar-background, transparent);
 }
 
@@ -994,14 +994,22 @@ body {
   display: flex;
   align-items: flex-end;
   gap: 4px;
-  padding: 4px 4px 4px 6px;
-  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35));
-  border-radius: 10px;
+  padding: 6px 6px 6px 8px;
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.3));
+  border-radius: 12px;
   background: var(--vscode-input-background, rgba(128, 128, 128, 0.1));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
 .input-shell:focus-within {
   border-color: var(--vscode-focusBorder, var(--pig-accent));
+}
+
+.input-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
 }
 
 #input {
@@ -1014,13 +1022,32 @@ body {
   background: transparent;
   color: var(--vscode-input-foreground, inherit);
   font-family: var(--vscode-font-family);
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.45;
   resize: none;
 }
 
-#input::placeholder {
-  color: var(--vscode-input-placeholderForeground, rgba(128, 128, 128, 0.8));
+.input-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 2px;
+  overflow: hidden;
+  color: var(--vscode-input-placeholderForeground, rgba(128, 128, 128, 0.85));
+  font-family: var(--vscode-font-family);
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.input-placeholder-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.55;
 }
 
 .attach-button,
@@ -1037,11 +1064,22 @@ body {
   cursor: pointer;
 }
 
+.attach-button {
+  margin-bottom: 2px;
+  color: var(--vscode-descriptionForeground, inherit);
+  opacity: 0.85;
+}
+
 .attach-button:hover {
   background: rgba(128, 128, 128, 0.18);
+  opacity: 1;
 }
 
 .send-button {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   background: var(--vscode-button-background, var(--pig-accent));
   color: var(--vscode-button-foreground, #fff);
 }
@@ -1060,7 +1098,7 @@ body {
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  margin-top: 5px;
+  margin-top: 7px;
   color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.9));
   font-size: 10.5px;
 }
@@ -1141,13 +1179,13 @@ body {
 }
 
 .hint {
-  margin-top: 3px;
+  margin-top: 4px;
   overflow: hidden;
-  font-size: 9.5px;
+  font-size: 10px;
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
-  opacity: 0.4;
+  opacity: 0.5;
 }
 
 /* ---------------------------------- Menu ---------------------------------- */

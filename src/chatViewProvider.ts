@@ -100,7 +100,13 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         <button class="attach-button" id="attach" title="Add file to context" aria-label="Add file">
           <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8 2.5a.75.75 0 0 1 .75.75v4h4a.75.75 0 0 1 0 1.5h-4v4a.75.75 0 0 1-1.5 0v-4h-4a.75.75 0 0 1 0-1.5h4v-4A.75.75 0 0 1 8 2.5Z"/></svg>
         </button>
-        <textarea id="input" rows="1" placeholder="Ask PiG...  @ to reference files, / for commands" aria-label="Message input"></textarea>
+        <div class="input-wrap">
+          <div class="input-placeholder" id="inputPlaceholder" aria-hidden="true">
+            <span class="input-placeholder-title">Ask PiG…</span>
+            <span class="input-placeholder-hint">@ to reference files, / for commands</span>
+          </div>
+          <textarea id="input" rows="1" aria-label="Message input"></textarea>
+        </div>
         <button class="send-button" id="send" title="Send (Enter)" aria-label="Send">
           <svg id="sendIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 2.5a.75.75 0 0 1 .53.22l4.5 4.5a.75.75 0 1 1-1.06 1.06L8.75 5.06V13a.75.75 0 0 1-1.5 0V5.06L4.03 8.28a.75.75 0 0 1-1.06-1.06l4.5-4.5A.75.75 0 0 1 8 2.5Z"/></svg>
           <svg id="stopIcon" class="hidden" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/></svg>

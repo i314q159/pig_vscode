@@ -31,6 +31,7 @@ const composerEl = document.getElementById("composer") as HTMLElement;
 const contextsEl = document.getElementById("contexts") as HTMLElement;
 const menuEl = document.getElementById("menu") as HTMLElement;
 const inputEl = document.getElementById("input") as HTMLTextAreaElement;
+const inputPlaceholderEl = document.getElementById("inputPlaceholder") as HTMLElement;
 const sendBtn = document.getElementById("send") as HTMLButtonElement;
 const sendIcon = document.getElementById("sendIcon") as HTMLElement;
 const stopIcon = document.getElementById("stopIcon") as HTMLElement;
@@ -683,6 +684,7 @@ function autoResize(): void {
   inputEl.style.height = "auto";
   const next = Math.min(220, Math.max(24, inputEl.scrollHeight));
   inputEl.style.height = `${next}px`;
+  inputPlaceholderEl.classList.toggle("hidden", inputEl.value.length > 0);
 }
 
 /* ---------------------------------- Menus ---------------------------------- */
