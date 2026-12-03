@@ -2,12 +2,15 @@ import type {
   AssistantBlock,
   AssistantItem,
   ChatContext,
+  ChatImage,
   ChatItem,
+  DroppedFile,
   FileIconFont,
   FileIconInfo,
   HostMessage,
   NoteItem,
   RequestItem,
+  SessionInfo,
   ToolItem,
   UiState,
   WebviewMessage,
@@ -48,6 +51,11 @@ const emptyEl = document.getElementById("empty") as HTMLElement;
 const jumpEl = document.getElementById("jump") as HTMLButtonElement;
 const composerEl = document.getElementById("composer") as HTMLElement;
 const contextsEl = document.getElementById("contexts") as HTMLElement;
+// The standalone demo page reuses this bundle; its markup may lack these panels.
+const imagesEl = document.getElementById("images") as HTMLElement | null;
+const sessionPanelEl = document.getElementById("sessionPanel") as HTMLElement | null;
+const sessionListEl = document.getElementById("sessionList") as HTMLElement | null;
+const sessionPanelCloseEl = document.getElementById("sessionPanelClose") as HTMLButtonElement | null;
 const menuEl = document.getElementById("menu") as HTMLElement;
 const inputEl = document.getElementById("input") as HTMLTextAreaElement;
 const inputPlaceholderEl = document.getElementById("inputPlaceholder") as HTMLElement;
@@ -55,6 +63,9 @@ const sendBtn = document.getElementById("send") as HTMLButtonElement;
 const sendIcon = document.getElementById("sendIcon") as HTMLElement;
 const stopIcon = document.getElementById("stopIcon") as HTMLElement;
 const attachBtn = document.getElementById("attach") as HTMLButtonElement;
+const attachPickerEl = document.getElementById("attachPicker") as HTMLElement;
+const attachLabelEl = document.getElementById("attachLabel") as HTMLElement;
+const attachMenuEl = document.getElementById("attachMenu") as HTMLElement;
 const newChatBtn = document.getElementById("newChat") as HTMLButtonElement;
 const historyBtn = document.getElementById("history") as HTMLButtonElement;
 const settingsBtn = document.getElementById("settings") as HTMLButtonElement;
@@ -92,6 +103,8 @@ const liveBlocks = new Map<string, Map<number, AssistantBlock>>();
 const openToolState = new Map<string, boolean>();
 const openThinkingState = new Map<string, boolean>();
 let contexts: ChatContext[] = Array.isArray(savedState.contexts) ? savedState.contexts : [];
+let images: ChatImage[] = [];
+let pendingSessionRequest = false;
 let restoredScroll = false;
 let stateSaveTimer: number | undefined;
 
@@ -291,6 +304,18 @@ function buildUserItem(item: Extract<ChatItem, { kind: "user" }>): HTMLElement {
   const text = div("bubble-text");
   text.textContent = item.text;
   bubble.appendChild(text);
+  if (item.images?.length) {
+    const row = div("bubble-images");
+    for (const image of item.images) {
+      const img = document.createElement("img");
+      img.className = "bubble-image";
+      img.src = `data:${image.mimeType};base64,${image.data}`;
+      img.alt = image.name || "attached image";
+      img.title = image.name || "Attached image";
+      row.appendChild(img);
+    }
+    bubble.appendChild(row);
+  }
   if (item.attachments?.length) {
     const row = div("attachment-row");
     for (const attachment of item.attachments) {
@@ -306,6 +331,19 @@ function buildUserItem(item: Extract<ChatItem, { kind: "user" }>): HTMLElement {
     bubble.appendChild(badge);
   }
   wrap.appendChild(bubble);
+  if (item.canRestore) {
+    const actions = div("user-actions");
+    const restore = document.createElement("button");
+    restore.type = "button";
+    restore.className = "restore-button";
+    restore.textContent = "Restore files to here";
+    restore.title = "Roll back the file edits made after this message";
+    restore.addEventListener("click", () => {
+      vscode.postMessage({ t: "restoreCheckpoint", itemId: item.id });
+    });
+    actions.appendChild(restore);
+    wrap.appendChild(actions);
+  }
   return wrap;
 }
 
@@ -431,6 +469,7 @@ function buildToolBody(item: ToolItem): HTMLElement {
     body.appendChild(waiting);
   }
 
+  const actions = div("tool-actions");
   if (filePath) {
     const open = document.createElement("button");
     open.type = "button";
@@ -439,8 +478,37 @@ function buildToolBody(item: ToolItem): HTMLElement {
     const search = item.name === "edit" && Array.isArray(args.edits) ? String(args.edits[0]?.newText || "") : "";
     if (search) open.dataset.search = search;
     open.textContent = "Open in editor";
-    body.appendChild(open);
+    actions.appendChild(open);
   }
+  if (item.diffAvailable) {
+    const diffButton = document.createElement("button");
+    diffButton.type = "button";
+    diffButton.className = "tool-action diff-action";
+    diffButton.textContent = "Open diff";
+    diffButton.title = "Compare the file before and after this edit";
+    diffButton.addEventListener("click", () => {
+      vscode.postMessage({ t: "openDiff", toolCallId: item.toolCallId });
+    });
+    actions.appendChild(diffButton);
+  }
+  if (item.revertAvailable && !item.reverted) {
+    const revertButton = document.createElement("button");
+    revertButton.type = "button";
+    revertButton.className = "tool-action revert-action";
+    revertButton.textContent = "Revert";
+    revertButton.title = "Restore this file to its state before the edit";
+    revertButton.addEventListener("click", () => {
+      vscode.postMessage({ t: "revertEdit", toolCallId: item.toolCallId });
+    });
+    actions.appendChild(revertButton);
+  }
+  if (item.reverted) {
+    const badge = document.createElement("span");
+    badge.className = "reverted-badge";
+    badge.textContent = "Reverted";
+    actions.appendChild(badge);
+  }
+  if (actions.childElementCount) body.appendChild(actions);
   return body;
 }
 
@@ -908,8 +976,8 @@ function renderContexts(): void {
     label.className = "context-label";
     const suffix =
       context.kind === "selection" ? `:${context.startLine ?? "?"}-${context.endLine ?? "?"}` : "";
-    label.textContent = `${context.kind === "selection" ? "Selection" : "File"} ${basename(context.path)}${suffix}`;
-    label.title = context.path;
+    label.textContent = `${basename(context.path)}${suffix}`;
+    label.title = `${context.kind === "selection" ? "Selection" : "File"}: ${context.path}`;
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "context-remove";
@@ -927,13 +995,148 @@ function renderContexts(): void {
 }
 
 function addContext(context: ChatContext): void {
+  // Keep at most one automatically captured editor selection: the newest one.
+  if (context.auto) contexts = contexts.filter((existing) => !existing.auto);
   const key = `${context.kind}|${context.path}|${context.startLine ?? ""}|${context.endLine ?? ""}`;
   if (contexts.some((existing) => `${existing.kind}|${existing.path}|${existing.startLine ?? ""}|${existing.endLine ?? ""}` === key)) {
+    renderContexts();
+    saveWebviewState();
     return;
   }
   contexts.push(context);
   renderContexts();
   saveWebviewState();
+}
+
+/* --------------------------------- Images ---------------------------------- */
+
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+/** Keeps the whole prompt comfortably below PiG's 16 MiB command limit. */
+const MAX_TOTAL_IMAGE_BYTES = 9 * 1024 * 1024;
+const MAX_IMAGES = 8;
+const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
+const IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+function isImageFile(file: File): boolean {
+  const type = (file.type || "").toLowerCase();
+  if (IMAGE_MIME_TYPES.has(type)) return true;
+  const dot = file.name.lastIndexOf(".");
+  const extension = dot >= 0 ? file.name.slice(dot).toLowerCase() : "";
+  return IMAGE_EXTENSIONS.has(extension);
+}
+
+function imageDataUrl(image: ChatImage): string {
+  return `data:${image.mimeType};base64,${image.data}`;
+}
+
+function renderImages(): void {
+  if (!imagesEl) return;
+  imagesEl.innerHTML = "";
+  imagesEl.classList.toggle("hidden", images.length === 0);
+  images.forEach((image, index) => {
+    const chip = div("image-chip");
+    const img = document.createElement("img");
+    img.src = imageDataUrl(image);
+    img.alt = image.name || "attached image";
+    img.title = image.name || "Attached image";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "image-remove";
+    remove.textContent = "×";
+    remove.title = "Remove image";
+    remove.addEventListener("click", () => {
+      images.splice(index, 1);
+      renderImages();
+      inputEl.focus();
+    });
+    chip.append(img, remove);
+    imagesEl.appendChild(chip);
+  });
+}
+
+function addImage(image: ChatImage): void {
+  const total = images.reduce((sum, existing) => sum + existing.data.length, 0);
+  if (images.length >= MAX_IMAGES) {
+    showToast("warning", `You can attach up to ${MAX_IMAGES} images.`);
+    return;
+  }
+  if (total + image.data.length > MAX_TOTAL_IMAGE_BYTES) {
+    showToast("warning", "The attached images are too large together.");
+    return;
+  }
+  images.push(image);
+  renderImages();
+}
+
+function readImageFile(file: File): Promise<ChatImage | undefined> {
+  if (file.size > MAX_IMAGE_BYTES) return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const comma = result.indexOf(",");
+      if (comma < 0) {
+        resolve(undefined);
+        return;
+      }
+      const meta = result.slice(0, comma);
+      const mime = /^data:([^;]+);base64$/i.exec(meta)?.[1];
+      resolve({
+        data: result.slice(comma + 1),
+        mimeType: mime || file.type || "image/png",
+        name: file.name || "pasted image",
+      });
+    };
+    reader.onerror = () => resolve(undefined);
+    reader.readAsDataURL(file);
+  });
+}
+
+/* ----------------------------- Session history ----------------------------- */
+
+function closeSessionPanel(): void {
+  sessionPanelEl?.classList.add("hidden");
+}
+
+function openSessionPanel(): void {
+  if (!sessionPanelEl || !sessionListEl) return;
+  sessionPanelEl.classList.remove("hidden");
+  sessionListEl.innerHTML = "";
+  const loading = div("session-empty");
+  loading.textContent = "Loading sessions…";
+  sessionListEl.appendChild(loading);
+  pendingSessionRequest = true;
+  vscode.postMessage({ t: "listSessions" });
+}
+
+function renderSessionList(sessions: SessionInfo[]): void {
+  if (!sessionListEl) return;
+  sessionListEl.innerHTML = "";
+  if (!sessions.length) {
+    const empty = div("session-empty");
+    empty.textContent = "No saved sessions for this project yet.";
+    sessionListEl.appendChild(empty);
+    return;
+  }
+  for (const session of sessions) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `session-item${session.current ? " active" : ""}`;
+    const title = div("session-title");
+    title.textContent =
+      session.name || session.preview || basename(session.path).replace(/\.jsonl$/i, "");
+    title.title = session.path;
+    const meta = div("session-meta");
+    meta.textContent = [session.relative || "", session.current ? "current" : ""]
+      .filter(Boolean)
+      .join(" · ");
+    button.append(title, meta);
+    button.addEventListener("click", () => {
+      closeSessionPanel();
+      vscode.postMessage({ t: "resumeSession", path: session.path });
+    });
+    sessionListEl.appendChild(button);
+  }
 }
 
 function autoResize(): void {
@@ -1233,11 +1436,18 @@ function updateMenusFromInput(): void {
 
 function submit(): void {
   const value = inputEl.value;
-  if (!value.trim() && contexts.length === 0) return;
-  vscode.postMessage({ t: "send", text: value, contexts: contexts.slice() });
+  if (!value.trim() && contexts.length === 0 && images.length === 0) return;
+  vscode.postMessage({
+    t: "send",
+    text: value,
+    contexts: contexts.slice(),
+    images: images.slice(),
+  });
   inputEl.value = "";
   contexts = [];
+  images = [];
   renderContexts();
+  renderImages();
   autoResize();
   closeMenu();
   inputEl.focus();
@@ -1290,6 +1500,8 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
       listEl.innerHTML = "";
       elementById.clear();
       liveBlocks.clear();
+      images = [];
+      renderImages();
       updateEmptyState();
       break;
     case "assistant.delta": {
@@ -1335,12 +1547,173 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
       addContext(message.context);
       inputEl.focus();
       break;
+    case "image.add":
+      addImage(message.image);
+      inputEl.focus();
+      break;
+    case "sessions":
+      pendingSessionRequest = false;
+      if (sessionPanelEl && !sessionPanelEl.classList.contains("hidden")) {
+        renderSessionList(message.sessions);
+      }
+      break;
     case "scrollToBottom":
       scrollToBottom(true);
       break;
     default:
       break;
   }
+});
+
+/* ----------------------------- File attachments ----------------------------- */
+
+const MAX_TEXT_ATTACHMENT = 512 * 1024;
+
+const TEXT_ATTACHMENT_EXTENSIONS = new Set([
+  ".c", ".cc", ".cfg", ".conf", ".cpp", ".cs", ".css", ".csv", ".env", ".go", ".gradle",
+  ".h", ".hpp", ".html", ".ini", ".java", ".js", ".json", ".jsonc", ".jsx", ".kt", ".less",
+  ".log", ".lua", ".md", ".mjs", ".php", ".properties", ".ps1", ".py", ".rb", ".rs", ".sass",
+  ".scss", ".sh", ".sql", ".svelte", ".swift", ".toml", ".ts", ".tsx", ".txt", ".vue", ".xml",
+  ".yaml", ".yml",
+]);
+
+function isTextAttachment(file: File): boolean {
+  const dot = file.name.lastIndexOf(".");
+  const extension = dot >= 0 ? file.name.slice(dot).toLowerCase() : "";
+  if (TEXT_ATTACHMENT_EXTENSIONS.has(extension)) return true;
+  const type = (file.type || "").toLowerCase();
+  return type.startsWith("text/") || type === "application/json" || type === "application/xml" || type.endsWith("+xml");
+}
+
+function fileUriList(data: DataTransfer): string[] {
+  const paths: string[] = [];
+  for (const line of data.getData("text/uri-list").split(/\r?\n/)) {
+    const value = line.trim();
+    if (value && !value.startsWith("#") && /^file:\/\//i.test(value)) paths.push(value);
+  }
+  return paths;
+}
+
+/** VS Code's explorer drag data: a JSON array of absolute paths. */
+function codeFilesList(data: DataTransfer): string[] {
+  const raw = data.getData("CodeFiles");
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Recognizes clipboard text that is just one or more absolute file paths. */
+function lookedLikeFilePaths(text: string): string[] | undefined {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/^"(.*)"$/, "$1"))
+    .filter(Boolean);
+  if (!lines.length || lines.length > 50) return undefined;
+  return lines.every((line) => /^(file:\/\/|[a-z]:[\\/]|\/)/i.test(line)) ? lines : undefined;
+}
+
+/** Files from a clipboard or drop, including image-only clipboard payloads. */
+function dataTransferFiles(data: DataTransfer): File[] {
+  const files = Array.from(data.files || []);
+  for (const item of Array.from(data.items || [])) {
+    if (item.kind !== "file") continue;
+    const file = item.getAsFile();
+    if (file && !files.includes(file)) files.push(file);
+  }
+  return files;
+}
+
+async function attachFromDataTransfer(data: DataTransfer, fallbackText?: string): Promise<void> {
+  const paths = [...fileUriList(data), ...codeFilesList(data)];
+  if (fallbackText) {
+    const candidates = lookedLikeFilePaths(fallbackText);
+    if (candidates) paths.push(...candidates);
+  }
+  const files: DroppedFile[] = [];
+  let localImages = 0;
+  for (const file of dataTransferFiles(data)) {
+    const nativePath = (file as File & { path?: string }).path;
+    if (typeof nativePath === "string" && nativePath) {
+      paths.push(nativePath);
+      continue;
+    }
+    if (isImageFile(file)) {
+      const image = await readImageFile(file);
+      if (image) {
+        addImage(image);
+        localImages += 1;
+      } else {
+        showToast("warning", `${file.name || "That image"} is too large (limit 8 MB).`);
+      }
+      continue;
+    }
+    if (file.size > MAX_TEXT_ATTACHMENT || !isTextAttachment(file)) {
+      files.push({ name: file.name, binary: true });
+      continue;
+    }
+    try {
+      const text = await file.text();
+      files.push({ name: file.name, text, binary: text.includes("\u0000") });
+    } catch {
+      files.push({ name: file.name, binary: true });
+    }
+  }
+  if (!paths.length && !files.length && !fallbackText) {
+    if (!localImages) showToast("warning", "No files found to attach.");
+    return;
+  }
+  vscode.postMessage({ t: "attachFiles", paths, files, fallbackText });
+}
+
+function hasFileDrag(data: DataTransfer | null): boolean {
+  if (!data) return false;
+  const types = Array.from(data.types || []);
+  return types.includes("Files") || types.includes("CodeFiles");
+}
+
+inputEl.addEventListener("paste", (event) => {
+  const data = event.clipboardData;
+  if (!data) return;
+  const hasFiles = dataTransferFiles(data).length > 0;
+  const hasFileUris = fileUriList(data).length > 0 || codeFilesList(data).length > 0;
+  const pathText = hasFiles || hasFileUris ? undefined : lookedLikeFilePaths(data.getData("text/plain") || "");
+  if (!hasFiles && !hasFileUris && !pathText) return;
+  event.preventDefault();
+  void attachFromDataTransfer(data, pathText ? data.getData("text/plain") : undefined);
+});
+
+let dragDepth = 0;
+composerEl.addEventListener("dragenter", (event) => {
+  if (!hasFileDrag(event.dataTransfer)) return;
+  event.preventDefault();
+  dragDepth += 1;
+  composerEl.classList.add("drop-active");
+});
+composerEl.addEventListener("dragover", (event) => {
+  if (!hasFileDrag(event.dataTransfer)) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+});
+composerEl.addEventListener("dragleave", () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) composerEl.classList.remove("drop-active");
+});
+composerEl.addEventListener("drop", (event) => {
+  const data = event.dataTransfer;
+  if (!data) return;
+  const hasRefs =
+    dataTransferFiles(data).length > 0 ||
+    fileUriList(data).length > 0 ||
+    codeFilesList(data).length > 0;
+  dragDepth = 0;
+  composerEl.classList.remove("drop-active");
+  if (!hasRefs) return;
+  event.preventDefault();
+  void attachFromDataTransfer(data);
 });
 
 /* -------------------------------- DOM events -------------------------------- */
@@ -1353,10 +1726,30 @@ sendBtn.addEventListener("click", () => {
   submit();
 });
 
-attachBtn.addEventListener("click", () => vscode.postMessage({ t: "pickFiles" }));
 newChatBtn.addEventListener("click", () => vscode.postMessage({ t: "command", name: "newChat" }));
-historyBtn.addEventListener("click", () => vscode.postMessage({ t: "command", name: "history" }));
+historyBtn.addEventListener("click", () => {
+  if (!sessionPanelEl || sessionPanelEl.classList.contains("hidden")) openSessionPanel();
+  else closeSessionPanel();
+});
+sessionPanelCloseEl?.addEventListener("click", () => {
+  closeSessionPanel();
+  inputEl.focus();
+});
 settingsBtn.addEventListener("click", () => vscode.postMessage({ t: "openSettings" }));
+
+document.addEventListener("click", (event) => {
+  if (!sessionPanelEl || sessionPanelEl.classList.contains("hidden")) return;
+  const target = event.target as Node | null;
+  if (target && (sessionPanelEl.contains(target) || historyBtn.contains(target))) return;
+  closeSessionPanel();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && sessionPanelEl && !sessionPanelEl.classList.contains("hidden")) {
+    event.preventDefault();
+    closeSessionPanel();
+  }
+});
 
 inputEl.addEventListener("input", () => {
   autoResize();
@@ -1423,6 +1816,24 @@ const thinkingPicker = new Picker(
     vscode.postMessage({ t: "setThinking", level: value });
   }
 );
+
+const ATTACH_OPTIONS: PickerOption[] = [
+  { value: "file", label: "Current file", title: "Attach the file open in the active editor" },
+  { value: "selection", label: "Current selection", title: "Attach the text selected in the editor" },
+  { value: "browse", label: "Choose files…", title: "Pick files from disk" },
+];
+
+const attachPicker = new Picker(attachPickerEl, attachBtn, attachLabelEl, attachMenuEl, (value) => {
+  // This menu is an action list, not a choice list: never keep a check mark.
+  attachPicker.setOptions(ATTACH_OPTIONS, "");
+  if (value === "browse") {
+    vscode.postMessage({ t: "pickFiles" });
+  } else {
+    vscode.postMessage({ t: "attachActive", target: value === "selection" ? "selection" : "file" });
+  }
+});
+attachPicker.setOptions(ATTACH_OPTIONS, "");
+renderImages();
 
 messagesEl.addEventListener("scroll", () => {
   updateJumpButton();

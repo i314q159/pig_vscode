@@ -36,6 +36,25 @@ export interface QueueState {
   followUp: string[];
 }
 
+/** A base64-encoded image the user attached to a prompt. */
+export interface ChatImage {
+  data: string;
+  mimeType: string;
+  name?: string;
+}
+
+/** A persisted PiG session shown in the history panel. */
+export interface SessionInfo {
+  path: string;
+  id?: string;
+  name?: string;
+  preview?: string;
+  cwd?: string;
+  mtime: number;
+  relative?: string;
+  current?: boolean;
+}
+
 export type ChatItem =
   | UserItem
   | AssistantItem
@@ -48,7 +67,10 @@ export interface UserItem {
   id: string;
   text: string;
   attachments?: string[];
+  images?: ChatImage[];
   queued?: boolean;
+  /** True when file edits made by this turn can still be rolled back. */
+  canRestore?: boolean;
 }
 
 export interface AssistantBlock {
@@ -82,6 +104,12 @@ export interface ToolItem {
   details?: any;
   /** true while the tool streams partial output */
   streaming?: boolean;
+  /** The host captured before/after contents for this edit. */
+  diffAvailable?: boolean;
+  /** The edit can be rolled back to its pre-edit state. */
+  revertAvailable?: boolean;
+  /** The edit has already been rolled back. */
+  reverted?: boolean;
 }
 
 export type NoteLevel = "info" | "warning" | "error" | "success" | "summary";
@@ -138,6 +166,19 @@ export interface ChatContext {
   startLine?: number;
   endLine?: number;
   languageId?: string;
+  /** Added automatically from the editor selection; replaced on the next selection. */
+  auto?: boolean;
+}
+
+/** A file pasted or dropped into the composer. */
+export interface DroppedFile {
+  name: string;
+  /** Absolute path when the host provided one. */
+  path?: string;
+  /** Text contents when no path was available (webview-side file read). */
+  text?: string;
+  /** True for files that could not be read as text. */
+  binary?: boolean;
 }
 
 /* --------------------------- Host -> webview ---------------------------- */
@@ -187,6 +228,8 @@ export type HostMessage =
   | { t: "focusComposer" }
   | { t: "mention.results"; query: string; items: FileMentionItem[]; fonts?: FileIconFont[] }
   | { t: "context.add"; context: ChatContext }
+  | { t: "image.add"; image: ChatImage }
+  | { t: "sessions"; sessions: SessionInfo[]; current?: string }
   | { t: "scrollToBottom" };
 
 /* --------------------------- Webview -> host ---------------------------- */
@@ -197,16 +240,23 @@ export type WebviewMessage =
       t: "send";
       text: string;
       contexts?: ChatContext[];
+      images?: ChatImage[];
     }
   | { t: "stop" }
   | { t: "newSession" }
-  | { t: "resumeSession" }
+  | { t: "resumeSession"; path?: string }
+  | { t: "listSessions" }
+  | { t: "openDiff"; toolCallId: string }
+  | { t: "revertEdit"; toolCallId: string }
+  | { t: "restoreCheckpoint"; itemId: string }
   | { t: "pickModel" }
   | { t: "setModel"; provider: string; id: string }
   | { t: "setThinking"; level: string }
   | { t: "respond"; id: string; value?: string; confirmed?: boolean; cancelled?: boolean }
   | { t: "openFile"; path: string; search?: string }
   | { t: "pickFiles" }
+  | { t: "attachActive"; target: "file" | "selection" }
+  | { t: "attachFiles"; paths?: string[]; files?: DroppedFile[]; fallbackText?: string }
   | { t: "searchFiles"; query: string }
   | { t: "removeContext"; path: string }
   | { t: "command"; name: string; arg?: string }

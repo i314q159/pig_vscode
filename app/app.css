@@ -1,0 +1,647 @@
+/*
+ * Standalone theme and layout for the browser version of the PiG chat UI.
+ * The chat surface itself comes from ../media/chat.css (built from
+ * webview/style.css); this file supplies the VS Code theme variables the
+ * webview normally inherits, plus the conversation sidebar shell.
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* VS Code Dark Modern-ish palette, so the shared chat styles look at home. */
+  --vscode-font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --vscode-editor-font-family: "Cascadia Code", "Consolas", "SFMono-Regular", monospace;
+  --vscode-font-size: 13px;
+  --vscode-foreground: #cccccc;
+  --vscode-editor-background: #1f1f1f;
+  --vscode-sideBar-background: #181818;
+  --vscode-editorWidget-background: #202020;
+  --vscode-editorWidget-border: #454545;
+  --vscode-panel-border: #2b2b2b;
+  --vscode-focusBorder: #47a381;
+  --vscode-icon-foreground: #cccccc;
+  --vscode-descriptionForeground: #9d9d9d;
+  --vscode-errorForeground: #f85149;
+  --vscode-editorWarning-foreground: #cca700;
+  --vscode-input-background: #313131;
+  --vscode-input-foreground: #cccccc;
+  --vscode-input-border: #3c3c3c;
+  --vscode-input-placeholderForeground: #989898;
+  --vscode-dropdown-background: #313131;
+  --vscode-dropdown-foreground: #cccccc;
+  --vscode-button-background: #47a381;
+  --vscode-button-foreground: #ffffff;
+  --vscode-button-hoverBackground: #54b892;
+  --vscode-button-secondaryBackground: #313131;
+  --vscode-button-secondaryForeground: #cccccc;
+  --vscode-button-secondaryHoverBackground: #3c3c3c;
+  --vscode-list-hoverBackground: #2a2d2e;
+  --vscode-list-activeSelectionBackground: rgba(71, 163, 129, 0.22);
+  --vscode-list-activeSelectionForeground: #e8f5ef;
+  --vscode-list-dropBackground: rgba(71, 163, 129, 0.18);
+  --vscode-toolbar-hoverBackground: rgba(90, 93, 94, 0.31);
+  --vscode-scrollbarSlider-background: rgba(121, 121, 121, 0.4);
+  --vscode-scrollbarSlider-hoverBackground: rgba(100, 100, 100, 0.7);
+  --vscode-textLink-foreground: #4daafc;
+  --vscode-textCodeBlock-background: #2b2b2b;
+  --vscode-textBlockQuote-border: #3c3c3c;
+  --vscode-notifications-background: #202020;
+  --vscode-notifications-foreground: #cccccc;
+  --vscode-debugTokenExpression-name: #c586c0;
+  --vscode-debugTokenExpression-string: #ce9178;
+  --vscode-symbolIcon-functionForeground: #dcdcaa;
+  --vscode-testing-iconPassed: #73c991;
+  --vscode-testing-iconFailed: #f14c4c;
+  --vscode-gitDecoration-addedResourceForeground: #81b88b;
+  --vscode-gitDecoration-deletedResourceForeground: #c74e39;
+
+  /* Green PiG accent, matching the current extension icon. */
+  --pig-accent: #47a381;
+  --pig-accent-soft: rgba(71, 163, 129, 0.16);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  overflow: hidden;
+  background: var(--vscode-editor-background);
+}
+
+/* --------------------------------- Shell ---------------------------------- */
+
+.app-shell {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--vscode-editor-background);
+}
+
+.chat-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  background: var(--vscode-editor-background);
+}
+
+#app {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+}
+
+/* ------------------------------- Sidebar ---------------------------------- */
+
+.sessions {
+  flex: 0 0 252px;
+  width: 252px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--vscode-sideBar-background);
+  border-right: 1px solid var(--vscode-panel-border);
+  margin-left: 0;
+  transition: margin-left 170ms ease, opacity 170ms ease;
+}
+
+.app-shell.collapsed .sessions {
+  margin-left: -252px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sessions-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 10px 9px 12px;
+}
+
+.sessions-logo {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border-radius: 4px;
+}
+
+.sessions-title {
+  flex: 1 1 auto;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.sessions-icon {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--vscode-icon-foreground);
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.sessions-icon:hover {
+  opacity: 1;
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.sessions-icon.is-active {
+  opacity: 1;
+  background: var(--vscode-list-activeSelectionBackground);
+  color: var(--vscode-list-activeSelectionForeground);
+}
+
+/* Chats / Archived tabs */
+.sessions-views {
+  display: flex;
+  gap: 2px;
+  margin: 0 10px 6px;
+  padding: 2px;
+  border-radius: 6px;
+  background: rgba(128, 128, 128, 0.1);
+}
+
+.sessions-view {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 24px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--vscode-descriptionForeground);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.sessions-view:hover {
+  color: var(--vscode-foreground);
+}
+
+.sessions-view.is-active {
+  background: var(--vscode-editorWidget-background);
+  color: var(--vscode-foreground);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.view-count {
+  min-width: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: rgba(128, 128, 128, 0.24);
+  font-size: 10px;
+  line-height: 15px;
+}
+
+/* Bulk selection toolbar */
+.sessions-bulk {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 10px 6px;
+  padding: 5px 7px;
+  border: 1px solid var(--vscode-focusBorder);
+  border-radius: 6px;
+  background: var(--pig-accent-soft);
+}
+
+.bulk-select-all {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.bulk-select-all span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bulk-select-all input,
+.session-check {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--pig-accent);
+  cursor: pointer;
+}
+
+.bulk-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.bulk-button {
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.bulk-button:hover {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+
+.bulk-button.danger {
+  color: var(--vscode-errorForeground, #f85149);
+}
+
+.bulk-button.danger:hover {
+  background: rgba(248, 81, 73, 0.16);
+}
+
+.bulk-button.ghost {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  padding: 0;
+  background: none;
+  opacity: 0.7;
+}
+
+.bulk-button.ghost:hover {
+  opacity: 1;
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.bulk-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: var(--vscode-button-secondaryBackground);
+}
+
+/* Session rows: checkbox + main button + overflow menu */
+.session-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+}
+
+.session-row:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.session-row.active {
+  background: var(--vscode-list-activeSelectionBackground);
+  color: var(--vscode-list-activeSelectionForeground);
+}
+
+.session-row.is-selected {
+  background: var(--pig-accent-soft);
+}
+
+.session-row .session-item {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: none;
+}
+
+.session-row:hover .session-item,
+.session-row.active .session-item {
+  background: none;
+}
+
+.session-check-wrap {
+  display: none;
+  place-items: center;
+  flex: 0 0 20px;
+  padding-left: 5px;
+}
+
+.session-list.selecting .session-check-wrap {
+  display: grid;
+}
+
+.session-more {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin-right: 3px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.session-row:hover .session-more,
+.session-row:focus-within .session-more {
+  opacity: 0.7;
+}
+
+.session-more:hover {
+  opacity: 1;
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.session-item.is-archived .session-item-title {
+  opacity: 0.78;
+}
+
+.session-empty {
+  padding: 14px 10px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+/* Row context menu */
+.session-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 150px;
+  padding: 4px;
+  border: 1px solid var(--vscode-editorWidget-border);
+  border-radius: 6px;
+  background: var(--vscode-editorWidget-background);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.session-menu button {
+  display: block;
+  width: 100%;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.session-menu button:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.session-menu button.danger {
+  color: var(--vscode-errorForeground, #f85149);
+}
+
+/* In-page confirm / rename dialog */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.dialog {
+  width: min(360px, calc(100vw - 40px));
+  padding: 16px;
+  border: 1px solid var(--vscode-editorWidget-border);
+  border-radius: 8px;
+  background: var(--vscode-editorWidget-background);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+}
+
+.dialog-title {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.dialog-message {
+  margin: 0;
+  color: var(--vscode-descriptionForeground);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dialog-input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--vscode-input-border);
+  border-radius: 5px;
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.dialog-input:focus {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+  margin-top: 14px;
+}
+
+.dialog-button {
+  height: 27px;
+  padding: 0 12px;
+  border: 1px solid var(--vscode-input-border);
+  border-radius: 5px;
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dialog-button:hover {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+
+.dialog-button.primary {
+  border-color: transparent;
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+.dialog-button.primary:hover {
+  background: var(--vscode-button-hoverBackground);
+}
+
+.dialog-button.danger {
+  border-color: transparent;
+  background: var(--vscode-errorForeground, #f85149);
+  color: #1f1f1f;
+}
+
+.new-chat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 1px 10px 6px;
+  padding: 0 10px;
+  border: 1px solid var(--vscode-input-border);
+  border-radius: 6px;
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.new-chat:hover {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+
+.new-chat:focus-visible,
+.session-item:focus-visible,
+.sessions-collapse:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.session-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 10px;
+}
+
+.session-group {
+  padding: 12px 9px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--vscode-descriptionForeground);
+}
+
+.session-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.session-item:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.session-item.active {
+  background: var(--vscode-list-activeSelectionBackground);
+  color: var(--vscode-list-activeSelectionForeground);
+}
+
+.session-item-title {
+  max-width: 100%;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-item-meta {
+  max-width: 100%;
+  font-size: 10.5px;
+  opacity: 0.58;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sessions-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 12px 11px;
+  border-top: 1px solid var(--vscode-panel-border);
+  color: var(--vscode-descriptionForeground);
+  font-size: 10.5px;
+}
+
+.sessions-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: var(--pig-success, #3fb950);
+  box-shadow: 0 0 0 3px rgba(63, 185, 80, 0.14);
+}
+
+/* The topbar toggle only appears while the sidebar is collapsed. */
+.sessions-open {
+  display: none;
+}
+
+.app-shell.collapsed .sessions-open {
+  display: grid;
+}
+
+/* Scrollbars, VS Code style. */
+.session-list::-webkit-scrollbar,
+.messages::-webkit-scrollbar {
+  width: 10px;
+}
+
+.session-list::-webkit-scrollbar-thumb,
+.messages::-webkit-scrollbar-thumb {
+  background: var(--vscode-scrollbarSlider-background);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: 6px;
+}
+
+.session-list::-webkit-scrollbar-thumb:hover,
+.messages::-webkit-scrollbar-thumb:hover {
+  background: var(--vscode-scrollbarSlider-hoverBackground);
+  background-clip: padding-box;
+}
+
+/* Narrow windows: the sidebar floats over the chat instead of squeezing it. */
+@media (max-width: 760px) {
+  .app-shell {
+    position: relative;
+  }
+
+  .sessions {
+    position: absolute;
+    z-index: 20;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    box-shadow: 14px 0 36px rgba(0, 0, 0, 0.45);
+  }
+
+  .app-shell.collapsed .sessions {
+    box-shadow: none;
+  }
+}

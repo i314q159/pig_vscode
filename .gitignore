@@ -1,8 +1,5 @@
 node_modules/
-dist/
-media/chat.js
-media/chat.css
-media/*.map
+build/
 out/
 *.vsix
 *.log

@@ -25,7 +25,7 @@
     "chat",
     "claude"
   ],
-  "main": "./dist/extension.js",
+  "main": "./build/vscode/extension.js",
   "activationEvents": [
     "onView:pig.chatView",
     "onCommand:pig.newChat",
@@ -216,6 +216,11 @@
           "type": "boolean",
           "default": true,
           "description": "Keep the chat scrolled to the latest message while the agent replies."
+        },
+        "pig.autoAddSelection": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically add the mouse-selected text in the active editor to the PiG composer while the PiG view is visible."
         }
       }
     }
@@ -225,7 +230,11 @@
     "watch": "node esbuild.js --watch",
     "typecheck": "tsc --noEmit",
     "vscode:prepublish": "node esbuild.js --production",
-    "package": "npx --yes @vscode/vsce package"
+    "package": "npx --yes @vscode/vsce package --out build/vscode",
+    "app": "node esbuild.js && node app/serve.js",
+    "app:serve": "node app/serve.js",
+    "desktop": "node esbuild.js && electron desktop/main.js",
+    "desktop:build": "node desktop/build.js"
   },
   "dependencies": {
     "dompurify": "^3.2.4",
@@ -233,8 +242,10 @@
     "marked": "^15.0.7"
   },
   "devDependencies": {
+    "@electron/packager": "^20.3.1",
     "@types/node": "^22.13.1",
     "@types/vscode": "^1.95.0",
+    "electron": "^45.6.0",
     "esbuild": "^0.24.2",
     "typescript": "^5.7.3"
   }

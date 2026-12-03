@@ -6,10 +6,10 @@ const path = require("path");
 const production = process.argv.includes("--production");
 const watch = process.argv.includes("--watch");
 
-const outDir = path.join(__dirname, "dist");
-const mediaDir = path.join(__dirname, "media");
+// Every build artifact lives under one folder, grouped by product:
+// build/vscode/ for the extension, build/desktop/ for the Electron app.
+const outDir = path.join(__dirname, "build", "vscode");
 fs.mkdirSync(outDir, { recursive: true });
-fs.mkdirSync(mediaDir, { recursive: true });
 
 const extensionConfig = {
   entryPoints: [path.join(__dirname, "src", "extension.ts")],
@@ -30,7 +30,7 @@ const webviewConfig = {
   format: "iife",
   platform: "browser",
   target: "es2022",
-  outfile: path.join(mediaDir, "chat.js"),
+  outfile: path.join(outDir, "chat.js"),
   sourcemap: !production,
   minify: production,
   logLevel: "info",
@@ -39,7 +39,7 @@ const webviewConfig = {
 const cssConfig = {
   entryPoints: [path.join(__dirname, "webview", "style.css")],
   bundle: true,
-  outfile: path.join(mediaDir, "chat.css"),
+  outfile: path.join(outDir, "chat.css"),
   minify: production,
   logLevel: "info",
 };

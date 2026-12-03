@@ -1,4 +1,7 @@
-name: Publish Extension
+name: Publish Extension (Marketplace)
+
+# Marketplace releases ship the extension only. The Electron desktop app and
+# the Inno Setup installer are built by release.yml.
 
 on:
   push:
@@ -24,6 +27,6 @@ jobs:
       - run: npm ci --prefer-offline --no-audit --no-fund
 
       # vsce publish runs vscode:prepublish, which builds with esbuild --production.
-      # Runtime dependencies are bundled into dist/media, so --no-dependencies
+      # Runtime dependencies are bundled into build/, so --no-dependencies
       # skips vsce's slow npm/yarn dependency walk.
       - run: npx --yes @vscode/vsce publish --oidc --no-dependencies

@@ -3,10 +3,12 @@
 Integrates the [PiG](https://github.com/MichaelKinsy/PiG) coding agent into VS Code, with a chat experience modeled after Claude Code in VS Code:
 
 - Sidebar chat: streaming replies, Markdown rendering, syntax highlighting, and one-click copy
-- Tool cards: expandable calls for read / edit / write / Bash / search and more; edits show red/green diffs and can be opened directly in the editor
+- Tool cards: expandable calls for read / edit / write / Bash / search and more; edits show red/green diffs
+- Edit review: open any captured edit in VS Code's native diff editor and revert it; each user message can restore every file edit made after it
+- Images: paste a screenshot or drag an image into the composer; it is sent as an image block to the model
 - Interactive confirmations: select / confirm / input / editor dialogs requested by PiG extensions via `ctx.ui` are shown inline
 - Context: reference workspace files with `@`, add files with `+`, add editor selections to the chat, and right-click `Explain / Fix with PiG`
-- Sessions: new chat, resume history (from `~/.pig/agent/sessions`), `/compact`, message queueing and stopping
+- Sessions: new chat, a recent-session panel in the chat header, resume history (from `~/.pig/agent/sessions`), `/compact`, message queueing and stopping
 - Models: switch model and thinking level from the bottom dropdowns
 - Shortcuts: `Ctrl+Esc` (`Cmd+Esc` on macOS) opens the chat, `Esc` stops the current run
 
@@ -48,15 +50,36 @@ This extension communicates with PiG over the JSON Lines protocol of `pig --mode
 
 ```bash
 npm install
-npm run compile      # Build dist/extension.js and media/chat.*
+npm run compile      # Build build/vscode/extension.js and build/vscode/chat.*
 npm run watch        # Watch and rebuild
 npm run package      # Package the .vsix
 ```
 
 Pressing `F5` launches the Extension Development Host (`.vscode/launch.json`).
 
+### Desktop app
+
+The standalone chat page is also packaged as an Electron desktop app:
+
+```bash
+npm run desktop        # Build and launch the desktop app
+npm run desktop:build  # Build the app and, with Inno Setup 6 installed, the installer
+```
+
+Every generated artifact lives under `build/`, grouped by product:
+`build/vscode/` holds the extension bundle, the webview bundle and the VSIX;
+`build/desktop/` holds the Electron app and the installer.
+
+`desktop/build.js` builds the webview bundle, stages `desktop/main.js` with
+`app/`, `build/vscode/` and `media/`, packages it with Electron into
+`build/desktop/app/PiG-win32-x64/`, and then runs Inno Setup (`iscc`) to produce
+`build/desktop/PiG-Setup-<version>.exe`. Pass `--no-installer` to skip the
+installer. The installer requires administrator rights and installs for all
+users under Program Files.
+
 ## Notes and limitations
 
 - `pig --mode rpc` cannot show PiG's own project-trust prompt, so the extension asks once when opening a workspace that contains `.pig` configuration and remembers the decision in workspace state.
-- The RPC protocol has no pre-tool-approval interface: tool calls are executed by PiG according to its trust and configuration; the extension displays them and can abort the run.
-- Image attachments are not supported yet (the image field of the RPC prompt is not publicly documented).
+- The RPC protocol has no pre-tool-approval interface: tool calls are executed by PiG according to its trust and configuration; the extension displays them and can abort the run. Edits can be reverted after they land, but they cannot be blocked beforehand.
+- Edit snapshots live in memory for the current extension session. After a window reload or session switch, older edits can still be seen in the transcript but cannot be reverted.
+- Image input requires a model that accepts images; PiG reports an error for text-only models.

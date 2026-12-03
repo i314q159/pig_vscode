@@ -18,24 +18,28 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const webview = webviewView.webview;
     webview.options = {
       enableScripts: true,
-      // Allow the webview to load icons/fonts from the user's icon theme extension.
+      // Allow the webview to load the built bundle and icons/fonts from the
+      // user's icon theme extension.
       localResourceRoots: [
+        vscode.Uri.joinPath(this.extensionUri, "build", "vscode"),
         vscode.Uri.joinPath(this.extensionUri, "media"),
         ...fileIconThemeRoots(),
       ],
     };
     webview.html = this.getHtml(webview);
     this.controller.attach(webview);
+    this.controller.setViewVisible(webviewView.visible);
+    webviewView.onDidChangeVisibility(() => this.controller.setViewVisible(webviewView.visible));
     webviewView.onDidDispose(() => this.controller.detach());
   }
 
   private getHtml(webview: vscode.Webview): string {
     const nonce = getNonce();
     const scriptUri = webview.asWebviewUri(
-      vscode.Uri.joinPath(this.extensionUri, "media", "chat.js")
+      vscode.Uri.joinPath(this.extensionUri, "build", "vscode", "chat.js")
     );
     const styleUri = webview.asWebviewUri(
-      vscode.Uri.joinPath(this.extensionUri, "media", "chat.css")
+      vscode.Uri.joinPath(this.extensionUri, "build", "vscode", "chat.css")
     );
     const logoSrc = webview.asWebviewUri(
       vscode.Uri.joinPath(this.extensionUri, "media", "pig-icon.png")
@@ -78,6 +82,14 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       </div>
     </header>
 
+    <div id="sessionPanel" class="session-panel hidden" role="dialog" aria-label="Recent sessions">
+      <div class="session-panel-head">
+        <span>Recent sessions</span>
+        <button type="button" class="icon-button" id="sessionPanelClose" title="Close" aria-label="Close">×</button>
+      </div>
+      <div id="sessionList" class="session-list"></div>
+    </div>
+
     <main id="messages" class="messages" role="log" aria-live="polite">
       <div id="empty" class="empty">
         <img class="empty-logo" src="${logoSrc}" alt="PiG" />
@@ -89,7 +101,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           <button class="suggestion" data-prompt="Add unit tests for the currently open file.">Write unit tests</button>
           <button class="suggestion" data-prompt="Search the project for TODO and FIXME items and organize them by priority.">Organize TODOs</button>
         </div>
-        <p class="empty-hint">Ctrl+Esc to open PiG anytime · Type @ to reference files · Type / for commands</p>
+        <p class="empty-hint">Type @ to reference files · Type / for commands</p>
       </div>
       <div id="list" class="list"></div>
     </main>
@@ -99,6 +111,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     </button>
 
     <footer class="composer" id="composer">
+      <div id="images" class="images hidden"></div>
       <div id="contexts" class="contexts"></div>
       <div id="menu" class="menu hidden" role="listbox"></div>
       <div class="input-shell">
@@ -109,9 +122,13 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           <textarea id="input" rows="1" aria-label="Message input"></textarea>
         </div>
         <div class="composer-toolbar">
-          <button class="attach-button" id="attach" title="Add file to context" aria-label="Add file">
-            <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>
-          </button>
+          <div class="picker attach-pick" id="attachPicker">
+            <button type="button" class="attach-button" id="attach" title="Add context" aria-haspopup="listbox" aria-expanded="false" aria-label="Add context">
+              <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>
+            </button>
+            <span id="attachLabel" class="hidden" aria-hidden="true"></span>
+            <div class="picker-menu attach-menu hidden" id="attachMenu" role="listbox" aria-label="Add context"></div>
+          </div>
           <div class="shell-controls">
             <div class="picker model-pick" id="modelPicker">
               <button type="button" class="picker-trigger" id="modelTrigger" aria-haspopup="listbox" aria-expanded="false" aria-label="Model">
@@ -141,7 +158,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         </div>
         <span id="usage" class="usage"></span>
       </div>
-      <div class="hint" id="hint">Enter to send · Shift+Enter for newline · @ files · / commands</div>
+      <div class="hint" id="hint">Enter to send · Shift+Enter for newline · @ files · / commands · paste images</div>
     </footer>
 
     <div id="toast" class="toast hidden" role="status"></div>

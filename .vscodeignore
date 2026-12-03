@@ -1,9 +1,12 @@
 .vscode/**
 src/**
 webview/**
+app/**
+desktop/**
 node_modules/**
-dist/**/*.map
-media/*.map
+build/vscode/**/*.map
+build/desktop/**
+*.vsix
 out/**
 esbuild.js
 tsconfig.json

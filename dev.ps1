@@ -25,10 +25,10 @@ if (-not (Get-Command code -ErrorAction SilentlyContinue)) {
 
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'package.json') | ConvertFrom-Json
 $vsixName = '{0}-{1}.vsix' -f $manifest.name, $manifest.version
-$vsixPath = Join-Path $PSScriptRoot $vsixName
+$vsixPath = Join-Path (Join-Path $PSScriptRoot 'build/vscode') $vsixName
 
 # vsce package runs the vscode:prepublish script, which builds with --production.
-Invoke-Step 'Packaging VSIX' { npx --yes '@vscode/vsce' package }
+Invoke-Step 'Packaging VSIX' { npx --yes '@vscode/vsce' package --out build/vscode }
 
 if (-not (Test-Path -LiteralPath $vsixPath)) {
     throw "Expected package was not produced: $vsixPath"

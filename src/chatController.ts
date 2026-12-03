@@ -8,10 +8,13 @@ import { PigRpcClient } from "./pigRpc";
 import {
   AssistantItem,
   ChatContext,
+  ChatImage,
   ChatItem,
+  DroppedFile,
   HostMessage,
   ModelInfo,
   RequestItem,
+  SessionInfo,
   SlashCommand,
   ToolItem,
   UiState,
@@ -77,6 +80,53 @@ function messageText(message: any): string {
   return contentToText(message.content);
 }
 
+const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+};
+
+function imageMimeType(filePath: string): string | undefined {
+  return IMAGE_MIME_BY_EXTENSION[path.extname(filePath).toLowerCase()];
+}
+
+/** Extracts image blocks from a persisted user message. */
+function messageImages(message: any): ChatImage[] {
+  if (!message || !Array.isArray(message.content)) return [];
+  const images: ChatImage[] = [];
+  for (const block of message.content) {
+    if (block?.type === "image" && typeof block.data === "string") {
+      images.push({
+        data: block.data,
+        mimeType: typeof block.mimeType === "string" && block.mimeType ? block.mimeType : "image/png",
+      });
+    }
+  }
+  return images;
+}
+
+/** One captured before/after pair for a file edit made by the agent. */
+interface EditSnapshot {
+  toolCallId: string;
+  anchorId?: string;
+  absPath: string;
+  displayPath: string;
+  /** File contents before the edit; null means the file did not exist. */
+  before: string | null;
+  after: string | null;
+  valid: boolean;
+  reverted: boolean;
+  at: number;
+}
+
+interface FileReadResult {
+  ok: boolean;
+  exists: boolean;
+  text: string | null;
+}
+
 export class ChatController {
   private readonly client = new PigRpcClient();
   private readonly disposeListeners: vscode.Disposable[] = [];
@@ -115,6 +165,13 @@ export class ChatController {
   private fileList?: string[];
   private fileIcons?: FileIconTheme;
   private extensionStatus = new Map<string, string>();
+  private viewVisible = false;
+  private autoSelectionTimer?: NodeJS.Timeout;
+
+  /** File edits captured while the agent runs, for diff view and rollback. */
+  private editSnapshots = new Map<string, EditSnapshot>();
+  /** The user message whose turn is currently running. */
+  private activeAnchorId?: string;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -161,12 +218,14 @@ export class ChatController {
           this.state.cwd = this.cwd;
           this.post({ t: "state.patch", patch: { cwd: this.cwd } });
         }
-      })
+      }),
+      vscode.window.onDidChangeTextEditorSelection((event) => this.handleEditorSelection(event))
     );
   }
 
   dispose(): void {
     this.disposing = true;
+    if (this.autoSelectionTimer) clearTimeout(this.autoSelectionTimer);
     for (const listener of this.disposeListeners) listener.dispose();
     void this.client.stop();
     this.statusBar.dispose();
@@ -189,6 +248,20 @@ export class ChatController {
     this.webview = undefined;
     this.webviewReady = false;
     this.fileIcons = undefined;
+    this.viewVisible = false;
+    if (this.autoSelectionTimer) {
+      clearTimeout(this.autoSelectionTimer);
+      this.autoSelectionTimer = undefined;
+    }
+  }
+
+  /** Tracks whether the PiG view is on screen so editor selections only auto-attach when useful. */
+  setViewVisible(visible: boolean): void {
+    this.viewVisible = visible;
+    if (!visible && this.autoSelectionTimer) {
+      clearTimeout(this.autoSelectionTimer);
+      this.autoSelectionTimer = undefined;
+    }
   }
 
   private post(message: HostMessage): void {
@@ -518,6 +591,33 @@ export class ChatController {
     };
   }
 
+  /**
+   * Mouse selections in the active editor are attached to the composer while
+   * the PiG view is visible, so the user can highlight code and then just type.
+   */
+  private handleEditorSelection(event: vscode.TextEditorSelectionChangeEvent): void {
+    if (!this.viewVisible || !this.webview) return;
+    if (event.kind !== vscode.TextEditorSelectionChangeKind.Mouse) return;
+    if (!vscode.workspace.getConfiguration("pig").get<boolean>("autoAddSelection", true)) return;
+    const selection = event.selections[0];
+    if (!selection || selection.isEmpty) return;
+    if (event.textEditor.document.uri.scheme !== "file") return;
+    if (this.autoSelectionTimer) clearTimeout(this.autoSelectionTimer);
+    this.autoSelectionTimer = setTimeout(() => {
+      this.autoSelectionTimer = undefined;
+      if (!this.viewVisible || !this.webview) return;
+      let context: ChatContext | undefined;
+      try {
+        context = this.selectionContext(event.textEditor);
+      } catch {
+        return;
+      }
+      if (!context) return;
+      context.auto = true;
+      this.postWhenReady({ t: "context.add", context });
+    }, 250);
+  }
+
   /* ---------------------------- Webview messages --------------------------- */
 
   private async handleWebviewMessage(message: WebviewMessage): Promise<void> {
@@ -526,7 +626,7 @@ export class ChatController {
         this.onWebviewReady();
         return;
       case "send":
-        await this.sendPrompt(message.text, message.contexts || []);
+        await this.sendPrompt(message.text, message.contexts || [], message.images || []);
         return;
       case "stop":
         await this.abort();
@@ -535,7 +635,19 @@ export class ChatController {
         await this.newSession();
         return;
       case "resumeSession":
-        await this.resumeSession();
+        await this.resumeSession(message.path);
+        return;
+      case "listSessions":
+        await this.postSessions();
+        return;
+      case "openDiff":
+        await this.openEditDiff(message.toolCallId);
+        return;
+      case "revertEdit":
+        await this.revertEdit(message.toolCallId, true);
+        return;
+      case "restoreCheckpoint":
+        await this.restoreCheckpoint(message.itemId);
         return;
       case "pickModel":
         await this.pickModelQuickPick();
@@ -554,6 +666,12 @@ export class ChatController {
         return;
       case "pickFiles":
         await this.pickFiles();
+        return;
+      case "attachActive":
+        await this.attachActive(message.target);
+        return;
+      case "attachFiles":
+        await this.attachFiles(message.paths || [], message.files || [], message.fallbackText);
         return;
       case "searchFiles":
         await this.searchFiles(message.query);
@@ -609,9 +727,18 @@ export class ChatController {
 
   /* -------------------------------- Sending -------------------------------- */
 
-  async sendPrompt(text: string, contexts: ChatContext[] = []): Promise<void> {
+  async sendPrompt(text: string, contexts: ChatContext[] = [], images: ChatImage[] = []): Promise<void> {
     const original = text.trim();
-    if (!original && contexts.length === 0) return;
+    const attachedImages: ChatImage[] = [];
+    let imageBudget = 9 * 1024 * 1024;
+    for (const image of images.slice(0, 8)) {
+      if (!image || typeof image.data !== "string" || !image.data) continue;
+      if (image.data.length > imageBudget) continue;
+      attachedImages.push(image);
+      imageBudget -= image.data.length;
+    }
+    const droppedImages = images.length - attachedImages.length;
+    if (!original && contexts.length === 0 && attachedImages.length === 0) return;
 
     try {
       await this.ensureStarted();
@@ -620,31 +747,47 @@ export class ChatController {
       return;
     }
 
-    if (contexts.length === 0 && original.startsWith("/")) {
+    if (contexts.length === 0 && attachedImages.length === 0 && original.startsWith("/")) {
       if (await this.handleBuiltinSlash(original)) return;
     }
-    if (contexts.length === 0 && original.startsWith("!")) {
+    if (contexts.length === 0 && attachedImages.length === 0 && original.startsWith("!")) {
       await this.runBash(original);
       return;
     }
 
     const streaming = this.state.status === "streaming";
-    const message = await this.buildPromptMessage(original, contexts);
+    const promptText = original || (attachedImages.length ? "Describe the attached image." : "");
+    const message = await this.buildPromptMessage(promptText, contexts);
     const userItem: UserItem = {
       kind: "user",
       id: nextId("user"),
-      text: original || "(Selected code attached)",
+      text: original || (attachedImages.length ? "(Image attached)" : "(Selected code attached)"),
       attachments: contexts.map((context) =>
         context.kind === "selection"
           ? `${context.path}:${context.startLine ?? "?"}-${context.endLine ?? "?"}`
           : context.path
       ),
+      images: attachedImages.length ? attachedImages : undefined,
       queued: streaming,
     };
     this.pushItem(userItem);
+    if (droppedImages > 0) {
+      this.pushNote(
+        "warning",
+        `${droppedImages} attached image${droppedImages === 1 ? " was" : "s were"} skipped because the prompt is too large.`
+      );
+    }
     if (streaming) this.updateStatus("streaming");
+    else this.activeAnchorId = userItem.id;
 
     const payload: Record<string, any> = { message };
+    if (attachedImages.length) {
+      payload.images = attachedImages.map((image) => ({
+        type: "image",
+        data: image.data,
+        mimeType: image.mimeType,
+      }));
+    }
     if (streaming) payload.streamingBehavior = "followUp";
 
     try {
@@ -737,7 +880,19 @@ export class ChatController {
           context.endLine ?? "?"
         }">`;
         const lang = context.languageId || "";
-        const block = `${tag}\n\`\`\`${lang}\n${context.text}\n\`\`\`\n</selection>`;
+        let content = context.text;
+        if (content.length > 120_000) content = `${content.slice(0, 120_000)}\n...(truncated)`;
+        if (content.length > budget) content = `${content.slice(0, Math.max(0, budget))}\n...(truncated)`;
+        const block = `${tag}\n\`\`\`${lang}\n${content}\n\`\`\`\n</selection>`;
+        blocks.push(block);
+        budget -= block.length;
+        continue;
+      }
+      if (context.kind === "file" && context.text !== undefined) {
+        let content = context.text;
+        if (content.length > 120_000) content = `${content.slice(0, 120_000)}\n...(truncated)`;
+        if (content.length > budget) content = `${content.slice(0, Math.max(0, budget))}\n...(truncated)`;
+        const block = `<file path="${context.path}">\n${content}\n</file>`;
         blocks.push(block);
         budget -= block.length;
         continue;
@@ -856,38 +1011,62 @@ export class ChatController {
     this.resetConversation();
     await Promise.allSettled([this.refreshSessionMeta(), this.refreshCommands(), this.refreshThinkingLevels()]);
     void this.refreshStats();
+    void this.postSessions();
   }
 
-  async resumeSession(): Promise<void> {
+  /** Lists the project's persisted sessions for the in-chat history panel. */
+  private async postSessions(): Promise<void> {
+    const sessions = await listSessions(this.agentDir, this.cwd, 40);
+    const current = this.state.sessionFile;
+    const currentKey = current ? path.resolve(current).toLowerCase() : undefined;
+    const infos: SessionInfo[] = sessions.map((session) => ({
+      path: session.path,
+      id: session.id,
+      name: session.name,
+      preview: session.firstUserMessage,
+      cwd: session.cwd,
+      mtime: session.mtime,
+      relative: relativeTime(session.mtime),
+      current: currentKey !== undefined && path.resolve(session.path).toLowerCase() === currentKey,
+    }));
+    this.postWhenReady({ t: "sessions", sessions: infos, current });
+  }
+
+  async resumeSession(sessionPath?: string): Promise<void> {
     try {
       await this.ensureStarted();
     } catch (error) {
       this.reportStartError(error);
       return;
     }
-    const sessions = await listSessions(this.agentDir, this.cwd);
-    if (!sessions.length) {
-      void vscode.window.showInformationMessage("No PiG sessions found for this project yet.");
-      return;
+
+    let target = sessionPath;
+    if (!target) {
+      const sessions = await listSessions(this.agentDir, this.cwd);
+      if (!sessions.length) {
+        void vscode.window.showInformationMessage("No PiG sessions found for this project yet.");
+        return;
+      }
+      const picks = sessions.map((session) => {
+        const label = session.name || session.firstUserMessage || path.basename(session.path, ".jsonl");
+        return {
+          label: label.slice(0, 90),
+          description: relativeTime(session.mtime),
+          detail: session.path,
+          session,
+        };
+      });
+      const picked = await vscode.window.showQuickPick(picks, {
+        placeHolder: "Select a PiG session to resume",
+        matchOnDescription: true,
+        matchOnDetail: true,
+      });
+      if (!picked) return;
+      target = picked.detail;
     }
-    const picks = sessions.map((session) => {
-      const label = session.name || session.firstUserMessage || path.basename(session.path, ".jsonl");
-      return {
-        label: label.slice(0, 90),
-        description: relativeTime(session.mtime),
-        detail: session.path,
-        session,
-      };
-    });
-    const picked = await vscode.window.showQuickPick(picks, {
-      placeHolder: "Select a PiG session to resume",
-      matchOnDescription: true,
-      matchOnDetail: true,
-    });
-    if (!picked) return;
 
     try {
-      await this.client.request("switch_session", { sessionPath: picked.detail }, 0);
+      await this.client.request("switch_session", { sessionPath: target }, 0);
     } catch (error) {
       this.pushNote("error", `Failed to resume session: ${error instanceof Error ? error.message : String(error)}`);
       return;
@@ -896,6 +1075,7 @@ export class ChatController {
     await this.reloadMessages();
     await Promise.allSettled([this.refreshSessionMeta(), this.refreshCommands()]);
     void this.refreshStats();
+    void this.postSessions();
     this.updateStatus("idle");
   }
 
@@ -904,6 +1084,8 @@ export class ChatController {
     this.toolItemIds.clear();
     this.bashItemIds.clear();
     this.requestItems.clear();
+    this.editSnapshots.clear();
+    this.activeAnchorId = undefined;
     this.currentAssistant = undefined;
     this.streamedAssistantText.clear();
     this.extensionStatus.clear();
@@ -998,8 +1180,14 @@ export class ChatController {
       switch (message.role) {
         case "user": {
           const text = messageText(message);
-          if (text.trim()) {
-            items.push({ kind: "user", id: nextId("user"), text });
+          const images = messageImages(message);
+          if (text.trim() || images.length) {
+            items.push({
+              kind: "user",
+              id: nextId("user"),
+              text: text.trim() ? text : "(Image attached)",
+              images: images.length ? images : undefined,
+            });
           }
           break;
         }
@@ -1235,6 +1423,7 @@ export class ChatController {
         return;
       case "tool_execution_start":
         this.addOrUpdateTool(event.toolCallId, event.toolName, event.args || {}, "running");
+        this.captureBeforeEdit(event.toolCallId, event.toolName, event.args || {});
         return;
       case "tool_execution_update": {
         const text = toolResultText(event.partialResult);
@@ -1253,6 +1442,7 @@ export class ChatController {
           details: result?.details,
           streaming: false,
         });
+        this.finishEditSnapshot(event.toolCallId);
         return;
       }
       case "bash_execution_update": {
@@ -1440,6 +1630,9 @@ export class ChatController {
       for (const block of message.content || []) {
         if (block?.type === "toolCall") {
           this.addOrUpdateTool(block.id, block.name, block.arguments || {}, "pending");
+          // The assistant message ends before its tools run, so this reads the
+          // file while it still holds the pre-edit contents.
+          this.captureBeforeEdit(block.id, block.name, block.arguments || {});
         }
       }
       this.currentAssistant = undefined;
@@ -1513,6 +1706,242 @@ export class ChatController {
     return this.items.find((item) => item.id === id && item.kind === "tool") as
       | ToolItem
       | undefined;
+  }
+
+  /* --------------------------- Edit snapshots ------------------------------ */
+
+  private readTextFileSync(filePath: string): FileReadResult {
+    try {
+      const stat = fs.statSync(filePath);
+      if (!stat.isFile() || stat.size > 2 * 1024 * 1024) {
+        return { ok: false, exists: true, text: null };
+      }
+      const buffer = fs.readFileSync(filePath);
+      if (buffer.includes(0)) return { ok: false, exists: true, text: null };
+      return { ok: true, exists: true, text: buffer.toString("utf8") };
+    } catch (error: any) {
+      if (error?.code === "ENOENT") return { ok: true, exists: false, text: null };
+      return { ok: false, exists: false, text: null };
+    }
+  }
+
+  /** Reads the file before an edit tool runs, so the change can be shown and undone. */
+  private captureBeforeEdit(
+    toolCallId: string,
+    toolName: string,
+    args: Record<string, any>
+  ): void {
+    if (toolName !== "edit" && toolName !== "write") return;
+    if (!toolCallId || this.editSnapshots.has(toolCallId)) return;
+    const raw = typeof args?.path === "string" ? args.path : "";
+    if (!raw) return;
+    const absPath = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(this.cwd, raw);
+    const read = this.readTextFileSync(absPath);
+    if (!read.ok) return;
+    if (toolName === "edit" && Array.isArray(args.edits)) {
+      const oldTexts = args.edits
+        .map((edit: any) => (typeof edit?.oldText === "string" ? edit.oldText : ""))
+        .filter(Boolean);
+      if (oldTexts.length && read.text !== null && !oldTexts.every((text: string) => read.text!.includes(text))) {
+        // The file no longer matches the pre-edit text: the write already landed.
+        return;
+      }
+    }
+    this.editSnapshots.set(toolCallId, {
+      toolCallId,
+      anchorId: this.activeAnchorId,
+      absPath,
+      displayPath: this.displayPathFor(absPath),
+      before: read.exists ? read.text : null,
+      after: null,
+      valid: false,
+      reverted: false,
+      at: Date.now(),
+    });
+  }
+
+  /** Records the post-edit contents once the tool finishes. */
+  private finishEditSnapshot(toolCallId: string): void {
+    const snapshot = this.editSnapshots.get(toolCallId);
+    if (!snapshot || snapshot.valid) return;
+    const read = this.readTextFileSync(snapshot.absPath);
+    if (!read.ok) {
+      this.editSnapshots.delete(toolCallId);
+      return;
+    }
+    snapshot.after = read.exists ? read.text : null;
+    snapshot.valid = snapshot.before !== snapshot.after;
+    if (!snapshot.valid) {
+      this.editSnapshots.delete(toolCallId);
+      return;
+    }
+    this.updateTool(toolCallId, { diffAvailable: true, revertAvailable: true });
+    if (snapshot.anchorId) this.markAnchorRestorable(snapshot.anchorId);
+  }
+
+  private displayPathFor(absPath: string): string {
+    try {
+      const relative = vscode.workspace.asRelativePath(vscode.Uri.file(absPath), false);
+      return relative && relative !== absPath ? relative : path.basename(absPath);
+    } catch {
+      return path.basename(absPath);
+    }
+  }
+
+  private markAnchorRestorable(anchorId: string): void {
+    const anchor = this.items.find(
+      (item) => item.id === anchorId && item.kind === "user"
+    ) as UserItem | undefined;
+    if (!anchor) return;
+    const canRestore = [...this.editSnapshots.values()].some(
+      (snapshot) => snapshot.anchorId === anchorId && snapshot.valid && !snapshot.reverted
+    );
+    if (anchor.canRestore !== canRestore) {
+      anchor.canRestore = canRestore;
+      this.replaceItem(anchor);
+    }
+  }
+
+  private refreshAnchorRestorability(): void {
+    for (const item of this.items) {
+      if (item.kind === "user") this.markAnchorRestorable(item.id);
+    }
+  }
+
+  /** Opens the captured before/after contents in VS Code's native diff editor. */
+  private async openEditDiff(toolCallId: string): Promise<void> {
+    const snapshot = this.editSnapshots.get(toolCallId);
+    if (!snapshot || !snapshot.valid) {
+      void vscode.window.showInformationMessage("The original contents of this edit are no longer available.");
+      return;
+    }
+    try {
+      const dir = vscode.Uri.joinPath(this.context.globalStorageUri, "diffs");
+      await vscode.workspace.fs.createDirectory(dir);
+      const extension = path.extname(snapshot.absPath) || ".txt";
+      const stem = toolCallId.replace(/[^a-zA-Z0-9_-]/g, "_");
+      const beforeUri = vscode.Uri.joinPath(dir, `${stem}-before${extension}`);
+      const afterUri = vscode.Uri.joinPath(dir, `${stem}-after${extension}`);
+      await vscode.workspace.fs.writeFile(beforeUri, Buffer.from(snapshot.before ?? "", "utf8"));
+      await vscode.workspace.fs.writeFile(afterUri, Buffer.from(snapshot.after ?? "", "utf8"));
+      await vscode.commands.executeCommand(
+        "vscode.diff",
+        beforeUri,
+        afterUri,
+        `${snapshot.displayPath} (PiG edit)`
+      );
+    } catch (error) {
+      this.pushNote(
+        "error",
+        `Could not open the diff: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  }
+
+  /**
+   * Restores one file edit. With `ask`, a file whose contents changed after the
+   * edit gets a confirmation prompt; without it (checkpoint restore), the edit
+   * is skipped instead, so external changes are never overwritten silently.
+   */
+  private async revertEdit(toolCallId: string, ask: boolean): Promise<boolean> {
+    const snapshot = this.editSnapshots.get(toolCallId);
+    if (!snapshot || !snapshot.valid) return false;
+    if (snapshot.reverted) return true;
+
+    const current = this.readTextFileSync(snapshot.absPath);
+    if (!current.ok) {
+      if (ask) this.pushNote("error", `Cannot read ${snapshot.displayPath} to revert it.`);
+      return false;
+    }
+    const currentText = current.exists ? current.text : null;
+    if (currentText !== snapshot.after) {
+      if (!ask) {
+        this.output.appendLine(`[revert] skipped ${snapshot.displayPath}: changed after the edit`);
+        return false;
+      }
+      const pick = await vscode.window.showWarningMessage(
+        `${snapshot.displayPath} changed after this edit. Revert it anyway?`,
+        { modal: true },
+        "Revert"
+      );
+      if (pick !== "Revert") return false;
+    }
+
+    try {
+      if (snapshot.before === null) {
+        await fsPromises.rm(snapshot.absPath, { force: true });
+      } else {
+        await fsPromises.writeFile(snapshot.absPath, snapshot.before, "utf8");
+      }
+    } catch (error) {
+      if (ask) {
+        this.pushNote(
+          "error",
+          `Could not revert ${snapshot.displayPath}: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+        );
+      }
+      return false;
+    }
+
+    snapshot.reverted = true;
+    this.updateTool(toolCallId, { reverted: true, revertAvailable: false });
+    if (snapshot.anchorId) this.markAnchorRestorable(snapshot.anchorId);
+    if (ask) {
+      this.pushNote("success", `Restored ${snapshot.displayPath} to its state before this edit.`);
+    }
+    return true;
+  }
+
+  /** Rolls back every file edit made at or after the given user message. */
+  private async restoreCheckpoint(itemId: string): Promise<void> {
+    const anchorIndexes = new Map<string, number>();
+    this.items.forEach((item, index) => {
+      if (item.kind === "user") anchorIndexes.set(item.id, index);
+    });
+    const startIndex = this.items.findIndex((item) => item.id === itemId);
+    if (startIndex < 0) return;
+
+    const snapshots = [...this.editSnapshots.values()]
+      .filter(
+        (snapshot) =>
+          snapshot.valid &&
+          !snapshot.reverted &&
+          snapshot.anchorId !== undefined &&
+          (anchorIndexes.get(snapshot.anchorId) ?? -1) >= startIndex
+      )
+      .sort((a, b) => b.at - a.at);
+    if (!snapshots.length) {
+      void vscode.window.showInformationMessage("No file edits can be restored from this message.");
+      return;
+    }
+
+    const files = [...new Set(snapshots.map((snapshot) => snapshot.displayPath))];
+    const pick = await vscode.window.showWarningMessage(
+      `Restore ${files.length} file${files.length === 1 ? "" : "s"} to their state before this message?`,
+      { modal: true, detail: files.slice(0, 12).join("\n") + (files.length > 12 ? "\n…" : "") },
+      "Restore"
+    );
+    if (pick !== "Restore") return;
+
+    let restored = 0;
+    let skipped = 0;
+    for (const snapshot of snapshots) {
+      if (await this.revertEdit(snapshot.toolCallId, false)) restored += 1;
+      else skipped += 1;
+    }
+    this.refreshAnchorRestorability();
+    if (restored) {
+      this.pushNote(
+        skipped ? "warning" : "success",
+        `Restored ${restored} file edit${restored === 1 ? "" : "s"} to the state before this message.${
+          skipped ? ` Skipped ${skipped} because the file changed since.` : ""
+        }`
+      );
+    } else {
+      this.pushNote("warning", "Nothing was restored because the files changed since those edits.");
+    }
   }
 
   /* -------------------------- Extension UI requests ------------------------ */
@@ -1621,9 +2050,149 @@ export class ChatController {
       openLabel: "Add to conversation",
     });
     if (!picked?.length) return;
-    for (const uri of picked) {
+    await this.attachFiles(picked.map((uri) => uri.fsPath), []);
+  }
+
+  /** Attaches the active editor file or its current selection from the + menu. */
+  private async attachActive(target: "file" | "selection"): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) {
+      void vscode.window.showInformationMessage("Open a file in the editor first.");
+      return;
+    }
+    if (target === "selection") {
+      if (editor.selection.isEmpty) {
+        void vscode.window.showInformationMessage("Select some text in the editor first.");
+        return;
+      }
+      const context = this.selectionContext(editor);
+      if (context) this.postWhenReady({ t: "context.add", context });
+    } else {
+      if (editor.document.uri.scheme !== "file") {
+        void vscode.window.showInformationMessage("The active editor is not a file on disk.");
+        return;
+      }
+      if (imageMimeType(editor.document.uri.fsPath)) {
+        await this.attachFiles([editor.document.uri.fsPath], []);
+        return;
+      }
+      this.postWhenReady({
+        t: "context.add",
+        context: {
+          kind: "file",
+          path: vscode.workspace.asRelativePath(editor.document.uri, false),
+          languageId: editor.document.languageId,
+        },
+      });
+    }
+    this.postWhenReady({ t: "focusComposer" });
+  }
+
+  private fileUriFrom(raw: string): vscode.Uri | undefined {
+    const value = raw.trim();
+    if (!value) return undefined;
+    if (/^file:/i.test(value)) {
+      try {
+        const uri = vscode.Uri.parse(value, true);
+        return uri.scheme === "file" ? uri : undefined;
+      } catch {
+        return undefined;
+      }
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return undefined;
+    if (path.isAbsolute(value)) return vscode.Uri.file(value);
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    return folder ? vscode.Uri.joinPath(folder.uri, value) : vscode.Uri.file(path.join(this.cwd, value));
+  }
+
+  /** Resolves files pasted or dropped into the composer into context chips. */
+  private async attachFiles(paths: string[], files: DroppedFile[], fallbackText?: string): Promise<void> {
+    const seen = new Set<string>();
+    let added = 0;
+    let skipped = 0;
+
+    const addPath = async (raw: string): Promise<void> => {
+      const uri = this.fileUriFrom(raw);
+      if (!uri) {
+        skipped += 1;
+        return;
+      }
+      let stat: Awaited<ReturnType<typeof fsPromises.stat>>;
+      try {
+        stat = await fsPromises.stat(uri.fsPath);
+        if (!stat.isFile()) {
+          skipped += 1;
+          return;
+        }
+      } catch {
+        skipped += 1;
+        return;
+      }
+      const mimeType = imageMimeType(uri.fsPath);
+      if (mimeType) {
+        if (stat.size > 8 * 1024 * 1024) {
+          skipped += 1;
+          return;
+        }
+        try {
+          const buffer = await fsPromises.readFile(uri.fsPath);
+          this.postWhenReady({
+            t: "image.add",
+            image: {
+              data: buffer.toString("base64"),
+              mimeType,
+              name: path.basename(uri.fsPath),
+            },
+          });
+          added += 1;
+        } catch {
+          skipped += 1;
+        }
+        return;
+      }
       const relative = vscode.workspace.asRelativePath(uri, false);
+      const key = relative.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
       this.postWhenReady({ t: "context.add", context: { kind: "file", path: relative } });
+      added += 1;
+    };
+
+    for (const raw of paths.slice(0, 20)) {
+      await addPath(raw);
+    }
+
+    for (const file of files.slice(0, 20)) {
+      if (file.path) {
+        await addPath(file.path);
+        continue;
+      }
+      if (file.binary || typeof file.text !== "string" || file.text.includes("\u0000")) {
+        skipped += 1;
+        continue;
+      }
+      const name = (file.name || "dropped file").trim() || "dropped file";
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      this.postWhenReady({
+        t: "context.add",
+        context: { kind: "file", path: name, text: file.text.slice(0, 500_000) },
+      });
+      added += 1;
+    }
+
+    if (!added) {
+      // Pasting a path that is not a readable file should behave like a normal paste.
+      if (fallbackText) {
+        this.postWhenReady({ t: "insertText", text: fallbackText });
+      } else {
+        this.postWhenReady({
+          t: "toast",
+          level: "warning",
+          message: skipped ? "No readable files were attached." : "No files were attached.",
+        });
+      }
     }
     this.postWhenReady({ t: "focusComposer" });
   }
@@ -1723,6 +2292,7 @@ export class ChatController {
     if (item) {
       item.queued = false;
       this.replaceItem(item);
+      this.activeAnchorId = item.id;
     }
   }
 }
