@@ -1008,34 +1008,97 @@ body {
 .input-wrap {
   position: relative;
   display: flex;
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 100px;
+  min-width: 60px;
 }
 
+/* Model / thinking pickers live inside the composer box, right of the “+” button. */
 .shell-controls {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   flex: 0 1 auto;
   min-width: 0;
-  margin-bottom: 3px;
+  max-width: 60%;
+  margin-bottom: 1px;
+  align-self: flex-end;
 }
 
 .shell-controls .select-wrap {
-  min-width: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 56px;
+  max-width: 120px;
+  border: 1px solid rgba(128, 128, 128, 0.28);
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.1);
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.95));
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.shell-controls .select-wrap:hover {
+  border-color: rgba(128, 128, 128, 0.45);
+  background: rgba(128, 128, 128, 0.2);
+  color: var(--vscode-foreground, inherit);
+}
+
+.shell-controls .select-wrap:focus-within {
+  border-color: var(--vscode-focusBorder, var(--pig-accent));
+}
+
+.shell-controls .select-wrap::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  width: 4px;
+  height: 4px;
+  margin-top: -3px;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  opacity: 0.6;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.shell-controls .select-wrap:has(.mini-select:disabled)::after {
+  opacity: 0;
+}
+
+.shell-controls .select-wrap.thinking-pick {
+  min-width: 42px;
+  max-width: 84px;
 }
 
 .shell-controls .mini-select {
-  max-width: 108px;
-  padding: 1px 0;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 15px 2px 8px;
+  border: none;
+  border-radius: inherit;
+  outline: none;
   overflow: hidden;
-  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.95));
+  background: transparent;
+  color: inherit;
+  font-family: var(--vscode-font-family);
   font-size: 10.5px;
+  line-height: 1.5;
+  white-space: nowrap;
   text-overflow: ellipsis;
+  appearance: none;
+  cursor: pointer;
 }
 
-.shell-controls .select-wrap:nth-child(2) .mini-select {
-  max-width: 62px;
+.shell-controls .mini-select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.shell-controls .mini-select option {
+  background: var(--vscode-dropdown-background, #2b2b2b);
+  color: var(--vscode-dropdown-foreground, #eee);
 }
 
 #input {
@@ -1127,48 +1190,6 @@ body {
   margin-top: 7px;
   color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.9));
   font-size: 10.5px;
-}
-
-.selectors {
-  display: flex;
-  flex: 1;
-  gap: 8px;
-  min-width: 0;
-}
-
-.select-wrap {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  min-width: 0;
-}
-
-.select-label {
-  opacity: 0.55;
-  white-space: nowrap;
-}
-
-.mini-select {
-  max-width: 120px;
-  padding: 0 2px;
-  border: none;
-  outline: none;
-  background: transparent;
-  color: inherit;
-  font-family: inherit;
-  font-size: 10.5px;
-  cursor: pointer;
-  appearance: none;
-}
-
-.mini-select:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.mini-select option {
-  background: var(--vscode-dropdown-background, #2b2b2b);
-  color: var(--vscode-dropdown-foreground, #eee);
 }
 
 .status-line {

@@ -547,6 +547,16 @@ function renderAll(): void {
 
 const THINKING_LABELS: Record<string, string> = {
   off: "Off",
+  minimal: "Min",
+  low: "Low",
+  medium: "Med",
+  high: "High",
+  xhigh: "X-High",
+  max: "Max",
+};
+
+const THINKING_TITLES: Record<string, string> = {
+  off: "Off",
   minimal: "Minimal",
   low: "Low",
   medium: "Medium",
@@ -554,6 +564,12 @@ const THINKING_LABELS: Record<string, string> = {
   xhigh: "Extra high",
   max: "Max",
 };
+
+function setSelectTitle(select: HTMLSelectElement, text: string): void {
+  select.title = text;
+  const wrap = select.closest(".select-wrap");
+  if (wrap instanceof HTMLElement) wrap.title = text;
+}
 
 function renderModelSelect(): void {
   modelSelect.innerHTML = "";
@@ -563,6 +579,7 @@ function renderModelSelect(): void {
     option.textContent = ui.status === "starting" ? "Loading..." : "No models";
     modelSelect.appendChild(option);
     modelSelect.disabled = true;
+    setSelectTitle(modelSelect, option.textContent || "");
     return;
   }
   modelSelect.disabled = false;
@@ -572,6 +589,7 @@ function renderModelSelect(): void {
     const option = document.createElement("option");
     option.value = `${model.provider}\u0000${model.id}`;
     option.textContent = model.name && model.name !== model.id ? model.name : model.id;
+    option.title = `${model.provider}/${model.id}`;
     if (option.value === currentKey) matched = true;
     modelSelect.appendChild(option);
   }
@@ -582,6 +600,9 @@ function renderModelSelect(): void {
     modelSelect.appendChild(option);
   }
   if (currentKey) modelSelect.value = currentKey;
+  const current = ui.models.find((model) => `${model.provider}\u0000${model.id}` === currentKey);
+  const label = current ? `${current.name || current.id}\n${current.provider}/${current.id}` : ui.model?.id || "Model";
+  setSelectTitle(modelSelect, `Model: ${label}`);
 }
 
 function renderThinkingSelect(): void {
@@ -591,10 +612,13 @@ function renderThinkingSelect(): void {
     const option = document.createElement("option");
     option.value = level;
     option.textContent = THINKING_LABELS[level] || level;
+    option.title = THINKING_TITLES[level] || level;
     thinkingSelect.appendChild(option);
   }
   if (ui.thinkingLevel) thinkingSelect.value = ui.thinkingLevel;
   thinkingSelect.disabled = levels.length <= 1;
+  const current = ui.thinkingLevel || levels[0] || "";
+  setSelectTitle(thinkingSelect, `Thinking effort: ${THINKING_TITLES[current] || current}`);
 }
 
 function renderStatus(): void {
@@ -1019,11 +1043,14 @@ modelSelect.addEventListener("change", () => {
   const [provider, id] = modelSelect.value.split("\u0000");
   if (provider !== undefined && id !== undefined) {
     vscode.postMessage({ t: "setModel", provider, id });
+    setSelectTitle(modelSelect, `Model: ${modelSelect.selectedOptions[0]?.textContent || id}\n${provider}/${id}`);
   }
 });
 
 thinkingSelect.addEventListener("change", () => {
   vscode.postMessage({ t: "setThinking", level: thinkingSelect.value });
+  const level = thinkingSelect.value;
+  setSelectTitle(thinkingSelect, `Thinking effort: ${THINKING_TITLES[level] || level}`);
 });
 
 messagesEl.addEventListener("scroll", updateJumpButton);

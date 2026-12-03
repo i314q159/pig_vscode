@@ -104,8 +104,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           <label class="select-wrap" title="Model">
             <select id="model" class="mini-select" aria-label="Model"></select>
           </label>
-          <label class="select-wrap" title="Thinking level">
-            <select id="thinking" class="mini-select" aria-label="Thinking level"></select>
+          <label class="select-wrap thinking-pick" title="Thinking effort">
+            <select id="thinking" class="mini-select" aria-label="Thinking effort"></select>
           </label>
         </div>
         <div class="input-wrap">
