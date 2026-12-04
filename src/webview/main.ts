@@ -205,7 +205,7 @@ function assistantBlocksHtml(item: AssistantItem): string {
         block.text
       )}</div></details>`;
     } else if (block.text.trim()) {
-      html += `<div class="markdown">${renderMarkdown(block.text)}</div>`;
+      html += `<div class="markdown">${renderMarkdown(block.text, block.streaming === true)}</div>`;
     }
   });
   if (item.streaming && !item.blocks.some((block) => block.text.trim())) {
@@ -744,6 +744,7 @@ class Picker {
         event.preventDefault();
         this.openMenu();
       } else if (event.key === "Escape") {
+        event.preventDefault();
         this.close();
       }
     });
@@ -956,11 +957,23 @@ function applyStatePatch(patch: Partial<UiState>): void {
   Object.assign(ui, patch);
   if (patch.models || patch.model) renderModelSelect();
   if (patch.thinkingLevels || patch.thinkingLevel) renderThinkingSelect();
-  if (patch.status !== undefined || patch.queue || patch.usage || patch.extensionStatus !== undefined) {
+  // Presence matters, not truthiness: the host sends `undefined` to clear
+  // fields such as sessionName or extensionStatus.
+  if (
+    "status" in patch ||
+    "queue" in patch ||
+    "usage" in patch ||
+    "extensionStatus" in patch ||
+    "sessionName" in patch ||
+    "sessionFile" in patch ||
+    "sessionId" in patch
+  ) {
     renderStatus();
   }
-  if (patch.sessionName !== undefined) {
-    sessionNameEl.textContent = ui.sessionName || "";
+  if ("showThinking" in patch) {
+    for (const item of items) {
+      if (item.kind === "assistant") updateItem(item);
+    }
   }
 }
 
@@ -1745,9 +1758,16 @@ document.addEventListener("click", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && sessionPanelEl && !sessionPanelEl.classList.contains("hidden")) {
+  // The composer and pickers handle their own Escape first and preventDefault.
+  if (event.key !== "Escape" || event.defaultPrevented) return;
+  if (sessionPanelEl && !sessionPanelEl.classList.contains("hidden")) {
     event.preventDefault();
     closeSessionPanel();
+    return;
+  }
+  if (ui.status === "streaming") {
+    event.preventDefault();
+    vscode.postMessage({ t: "stop" });
   }
 });
 

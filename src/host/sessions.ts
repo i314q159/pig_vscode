@@ -31,7 +31,9 @@ export function sessionFolderName(cwd: string): string {
 
 function normalizeCwd(value: string | undefined): string {
   if (!value) return "";
-  return path.resolve(value).replace(/[\\/]+$/, "").toLowerCase();
+  const resolved = path.resolve(value).replace(/[\\/]+$/, "");
+  // Windows and macOS are case-insensitive by default; Linux is not.
+  return process.platform === "linux" ? resolved : resolved.toLowerCase();
 }
 
 async function readFileSlice(file: string, start: number, length: number): Promise<string> {

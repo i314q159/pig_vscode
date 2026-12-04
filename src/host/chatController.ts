@@ -159,7 +159,6 @@ export class ChatController {
   private toolItemIds = new Map<string, string>();
   private bashItemIds = new Map<string, string>();
   private requestItems = new Map<string, RequestItem>();
-  private streamedAssistantText = new Set<string>();
   private fileList?: string[];
   private fileIcons?: FileIconTheme;
   private extensionStatus = new Map<string, string>();
@@ -218,6 +217,18 @@ export class ChatController {
           this.fileIcons = undefined;
           this.post({ t: "state.patch", patch: { cwd: this.cwd } });
         }
+      }),
+      // The @ mention picker caches the file list for fast fuzzy search.
+      // Invalidate it when files appear, disappear, or move so freshly
+      // created or deleted files are discoverable without a reload.
+      vscode.workspace.onDidCreateFiles(() => {
+        this.fileList = undefined;
+      }),
+      vscode.workspace.onDidDeleteFiles(() => {
+        this.fileList = undefined;
+      }),
+      vscode.workspace.onDidRenameFiles(() => {
+        this.fileList = undefined;
       }),
       vscode.window.onDidChangeTextEditorSelection((event) => this.handleEditorSelection(event))
     );
@@ -373,7 +384,10 @@ export class ChatController {
   }
 
   async openSettings(): Promise<void> {
-    await vscode.commands.executeCommand("workbench.action.openSettings", "@ext:local.pig-agent");
+    await vscode.commands.executeCommand(
+      "workbench.action.openSettings",
+      `@ext:${this.context.extension.id}`
+    );
   }
 
   async restart(): Promise<void> {
@@ -387,7 +401,8 @@ export class ChatController {
     this.toolItemIds.clear();
     this.bashItemIds.clear();
     this.requestItems.clear();
-    this.streamedAssistantText.clear();
+    this.editSnapshots.clear();
+    this.activeAnchorId = undefined;
     this.extensionStatus.clear();
     this.currentAssistant = undefined;
     this.items = [];
@@ -827,7 +842,7 @@ export class ChatController {
             "- `!command` — run a shell command in PiG (`!!` is not added to context)",
             "- `@file` — reference a workspace file",
             "",
-            "Other `/commands` are sent to PiG as-is (for example extension commands /websearch, /skill:...)." ,
+            "Other `/commands` are sent to PiG as-is (for example extension commands /websearch, /skill:...).",
           ].join("\n")
         );
         return true;
@@ -1069,7 +1084,6 @@ export class ChatController {
     this.editSnapshots.clear();
     this.activeAnchorId = undefined;
     this.currentAssistant = undefined;
-    this.streamedAssistantText.clear();
     this.extensionStatus.clear();
     this.post({ t: "items.clear" });
     this.updateState({
@@ -1483,7 +1497,6 @@ export class ChatController {
       streaming: true,
     };
     this.currentAssistant = { itemId: item.id, item, blocks: new Map() };
-    this.streamedAssistantText.add(item.id);
     this.pushItem(item);
   }
 
