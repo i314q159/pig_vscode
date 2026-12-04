@@ -11,3 +11,21 @@
 
 - [x] `src/webview/main.ts`：`@` 搜索是 120ms 防抖的，结果回来前按 Enter 会走 `submit()` 把原文发出去；`/` 无匹配项时也会直接发送。
   - 修复：菜单激活期间 Enter/方向键只作用于菜单；`@` 结果未返回时 Enter 会挂起，等结果到达后自动选中第一项；`/` 无匹配时关闭菜单，让 Enter 正常发送。
+- [x] `src/host/pigRpc.ts`：`pig` 不存在时子进程触发 `error` 事件，但 `PigRpcClient` 没有 `error` 监听器，Node 会抛出未捕获异常；启动流程还会连着等 4 个 RPC 超时（约 2 分钟）才报错。
+  - 修复：`start()` 改为等待 `spawn` 事件，启动失败立即 reject；`ChatController` 监听 `error`；失败后清空 `child`，可直接重试。
+- [x] 新建/切换会话后顶部会话名和扩展状态文本可能残留：`state.patch` 中被清空的字段是 `undefined`，Webview 用 `!== undefined` 判断导致跳过渲染。
+  - 修复：`applyStatePatch` 改为按属性是否存在（`"field" in patch`）判断，并同步刷新标题。
+- [x] `PiG: Open Settings` 使用了错误的扩展 ID（`@ext:local.pig-agent`），打开的是空搜索结果。
+  - 修复：改用 `context.extension.id`。
+- [x] 重启 PiG 进程后旧的编辑快照仍然存在，Diff / Revert 会指向重启前的状态。
+  - 修复：`restart()` 清空 `editSnapshots` 和当前锚点。
+- [x] `@` 文件列表只在切换工作区时失效，PiG 新建或删除的文件在会话中搜不到。
+  - 修复：监听文件的创建/删除/重命名并清空缓存。
+- [x] 会话历史每次都扫描 `sessions` 下所有项目目录（每个目录最多 300 个文件，读头读尾），项目多时打开历史面板明显变慢。
+  - 修复：优先只扫描当前项目对应的目录，缺失或为空时才回退到全量扫描。
+- [x] `npm run package` 未加 `--no-dependencies`，会把运行时依赖一并打进 VSIX。
+  - 修复：打包统一使用 `--no-dependencies`；`build-vscode.ps1` 也先构建再打包。已验证产物只含 `extension.js` / `chat.js` / `chat.css` / `media`。
+- [x] 流式输出期间每个动画帧都会重新用 highlight.js 高亮所有代码块，长回复明显占用 CPU。
+  - 修复：流式中的文本块先按纯文本渲染，块结束后再做语法高亮。
+- [x] 停止任务的 `Esc` 只有输入框聚焦时才生效，与 README 描述不一致。
+  - 修复：增加全局 `Esc` 停止（会话面板/菜单/下拉框优先处理自己的 `Esc`）。

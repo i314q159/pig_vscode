@@ -8,6 +8,7 @@ Integrates the [PiG](https://github.com/MichaelKinsy/PiG) coding agent into VS C
 - Images: paste a screenshot or drag an image into the composer; it is sent as an image block to the model
 - Interactive confirmations: select / confirm / input / editor dialogs requested by PiG extensions via `ctx.ui` are shown inline
 - Context: reference workspace files with `@`, add files with `+`, add editor selections to the chat, and right-click `Explain / Fix with PiG`
+- Shell commands: start a message with `!` to run it through PiG's Bash tool (`!!` runs it without adding the command or output to the model context)
 - Sessions: new chat, a recent-session panel in the chat header, resume history (from `~/.pig/agent/sessions`), `/compact`, message queueing and stopping
 - Models: switch model and thinking level from the bottom dropdowns
 - Shortcuts: `Ctrl+Esc` (`Cmd+Esc` on macOS) opens the chat, `Esc` stops the current run
@@ -17,9 +18,9 @@ This extension communicates with PiG over the JSON Lines protocol of `pig --mode
 ## Usage
 
 1. Make sure `pig` is installed and on your `PATH` (or set `pig.executablePath`).
-2. Install the extension (`pig-agent-0.2.0.vsix`), or press `F5` in this directory to launch the Extension Development Host.
+2. Install the extension (`pig-agent-0.2.1.vsix`), or press `F5` in this directory to launch the Extension Development Host.
 3. Click the PiG icon in the activity bar, or press `Ctrl+Esc`.
-4. Type a question; `Enter` sends and `Shift+Enter` inserts a newline. Type `@` to select a file and `/` to see commands.
+4. Type a question; `Enter` sends and `Shift+Enter` inserts a newline. Type `@` to select a file and `/` to see commands. Start a line with `!` to run a shell command through PiG (`!!` keeps it out of the model context).
 
 ## Commands
 
@@ -45,6 +46,7 @@ This extension communicates with PiG over the JSON Lines protocol of `pig --mode
 | `pig.projectTrust` | `ask` | Trust policy for project-local `.pig` configuration: `ask` / `always` / `never` |
 | `pig.showThinking` | `true` | Whether to show thinking blocks |
 | `pig.autoScroll` | `true` | Auto-scroll to the latest message while replying |
+| `pig.autoAddSelection` | `true` | Add the active editor selection to the composer automatically |
 
 ## Development
 

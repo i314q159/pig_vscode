@@ -2,7 +2,7 @@
   "name": "pig-agent",
   "displayName": "PiG Agent",
   "description": "Use the PiG coding agent inside VS Code, with a Claude-Code-like chat experience.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "i314q159",
   "license": "MIT",
   "repository": {
@@ -231,7 +231,7 @@
     "watch": "node scripts/esbuild.js --watch",
     "typecheck": "tsc --noEmit",
     "vscode:prepublish": "node scripts/esbuild.js --production",
-    "package": "node -e \"require('fs').mkdirSync('build/vscode',{recursive:true})\" && npx --yes @vscode/vsce package --out build/vscode"
+    "package": "node -e \"require('fs').mkdirSync('build/vscode',{recursive:true})\" && npx --yes @vscode/vsce package --no-dependencies --out build/vscode"
   },
   "dependencies": {
     "dompurify": "^3.2.4",

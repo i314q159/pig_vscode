@@ -21,15 +21,20 @@ export class PigRpcClient extends EventEmitter {
   private stderrBuffer = "";
   private nextId = 1;
   private pending = new Map<string, PendingRequest>();
-  private stopping = false;
   private started = false;
 
   get running(): boolean {
     return this.started && !!this.child && this.child.exitCode === null;
   }
 
-  start(options: PigRpcOptions): void {
-    if (this.child) return;
+  /**
+   * Spawn the PiG process. Resolves once the process has actually spawned;
+   * rejects when it cannot be started (for example a missing executable).
+   * Waiting for `spawn` avoids sending RPC requests into a dead pipe and
+   * waiting for each of them to time out.
+   */
+  start(options: PigRpcOptions): Promise<void> {
+    if (this.child) return Promise.resolve();
 
     const env = { ...process.env, ...options.env };
 
@@ -42,7 +47,15 @@ export class PigRpcClient extends EventEmitter {
 
     this.child = child;
     this.started = true;
-    this.stopping = false;
+
+    let rejectReady: ((error: Error) => void) | undefined;
+    const ready = new Promise<void>((resolve, reject) => {
+      rejectReady = reject;
+      child.once("spawn", () => {
+        rejectReady = undefined;
+        resolve();
+      });
+    });
 
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => this.handleStdout(chunk));
@@ -57,12 +70,21 @@ export class PigRpcClient extends EventEmitter {
     });
 
     child.on("error", (error) => {
+      const wrapped = new Error(`Could not start pig (${options.executable}): ${error.message}`);
       this.started = false;
-      this.failAll(new Error(`Could not start pig (${options.executable}): ${error.message}`));
-      this.emit("error", error);
+      this.child = undefined;
+      this.failAll(wrapped);
+      if (rejectReady) {
+        const reject = rejectReady;
+        rejectReady = undefined;
+        reject(wrapped);
+      } else {
+        this.emit("error", error);
+      }
     });
 
     child.on("exit", (code, signal) => {
+      const wasRunning = this.started;
       this.started = false;
       this.child = undefined;
       this.failAll(
@@ -72,8 +94,12 @@ export class PigRpcClient extends EventEmitter {
           }.${this.stderrTail() ? `\n${this.stderrTail()}` : ""}`
         )
       );
-      this.emit("exit", code, signal);
+      // A process that failed to spawn also emits "exit"; the start promise
+      // already reported that error, so do not report it twice.
+      if (wasRunning) this.emit("exit", code, signal);
     });
+
+    return ready;
   }
 
   private handleStdout(chunk: string): void {
@@ -167,7 +193,6 @@ export class PigRpcClient extends EventEmitter {
   async stop(): Promise<void> {
     const child = this.child;
     if (!child) return;
-    this.stopping = true;
     try {
       child.stdin.end();
     } catch {

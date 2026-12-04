@@ -74,7 +74,6 @@ const statusEl = document.getElementById("status") as HTMLElement;
 const usageEl = document.getElementById("usage") as HTMLElement;
 const queueEl = document.getElementById("queue") as HTMLElement;
 const toastEl = document.getElementById("toast") as HTMLElement;
-const hintEl = document.getElementById("hint") as HTMLElement;
 
 let ui: UiState = {
   status: "starting",
@@ -94,7 +93,6 @@ const openToolState = new Map<string, boolean>();
 const openThinkingState = new Map<string, boolean>();
 let contexts: ChatContext[] = Array.isArray(savedState.contexts) ? savedState.contexts : [];
 let images: ChatImage[] = [];
-let pendingSessionRequest = false;
 let restoredScroll = false;
 let stateSaveTimer: number | undefined;
 
@@ -743,7 +741,7 @@ class Picker {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         this.openMenu();
-      } else if (event.key === "Escape") {
+      } else if (event.key === "Escape" && this.open) {
         event.preventDefault();
         this.close();
       }
@@ -921,6 +919,9 @@ function renderStatus(): void {
   sessionNameEl.title = ui.sessionFile || ui.sessionId || "";
 
   const streaming = ui.status === "streaming";
+  // Defer screen-reader announcements while tokens are streaming in; the
+  // transcript is re-rendered many times per second.
+  messagesEl.setAttribute("aria-busy", String(streaming));
   sendIcon.classList.toggle("hidden", streaming);
   stopIcon.classList.toggle("hidden", !streaming);
   sendBtn.title = streaming ? "Stop (Esc)" : "Send (Enter)";
@@ -1113,7 +1114,6 @@ function openSessionPanel(): void {
   const loading = div("session-empty");
   loading.textContent = "Loading sessions…";
   sessionListEl.appendChild(loading);
-  pendingSessionRequest = true;
   vscode.postMessage({ t: "listSessions" });
 }
 
@@ -1568,7 +1568,6 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
       inputEl.focus();
       break;
     case "sessions":
-      pendingSessionRequest = false;
       if (sessionPanelEl && !sessionPanelEl.classList.contains("hidden")) {
         renderSessionList(message.sessions);
       }
@@ -1814,7 +1813,9 @@ inputEl.addEventListener("keydown", (event) => {
     submit();
     return;
   }
-  if (event.key === "Escape" && ui.status === "streaming") {
+  // The session panel closes before Escape is allowed to stop the run.
+  const panelOpen = !!sessionPanelEl && !sessionPanelEl.classList.contains("hidden");
+  if (event.key === "Escape" && !panelOpen && ui.status === "streaming") {
     event.preventDefault();
     vscode.postMessage({ t: "stop" });
   }

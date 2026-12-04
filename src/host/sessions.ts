@@ -129,26 +129,24 @@ export async function listSessions(
 
   const wanted = normalizeCwd(cwd);
   const preferred = sessionFolderName(path.resolve(cwd)).toLowerCase();
-  const candidates: string[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    if (entry.name.toLowerCase() === preferred) {
-      candidates.unshift(path.join(root, entry.name));
-    } else {
-      candidates.push(path.join(root, entry.name));
-    }
-  }
+  const preferredEntry = entries.find(
+    (entry) => entry.isDirectory() && entry.name.toLowerCase() === preferred
+  );
+  const preferredFolder = preferredEntry ? path.join(root, preferredEntry.name) : undefined;
+  const otherFolders = entries
+    .filter((entry) => entry.isDirectory() && entry !== preferredEntry)
+    .map((entry) => path.join(root, entry.name));
 
   const results: SessionSummary[] = [];
-  for (const folder of candidates) {
+  const scanFolder = async (folder: string): Promise<void> => {
     let files: string[];
     try {
       const list = await fs.readdir(folder, { withFileTypes: true });
-      files = list.filter((item) => item.isFile() && item.name.endsWith(".jsonl")).map((item) =>
-        path.join(folder, item.name)
-      );
+      files = list
+        .filter((item) => item.isFile() && item.name.endsWith(".jsonl"))
+        .map((item) => path.join(folder, item.name));
     } catch {
-      continue;
+      return;
     }
     const summaries = await Promise.all(
       files.slice(0, 300).map((file) => summarizeSession(file).catch(() => undefined))
@@ -158,7 +156,17 @@ export async function listSessions(
       if (wanted && summary.cwd && normalizeCwd(summary.cwd) !== wanted) continue;
       results.push(summary);
     }
-    if (results.length >= limit) break;
+  };
+
+  // The encoded project folder normally holds every session for this cwd.
+  // Scan it first; only fall back to every project folder when it is missing
+  // or empty (old PiG versions used a different folder-naming scheme).
+  if (preferredFolder) await scanFolder(preferredFolder);
+  if (!results.length) {
+    for (const folder of otherFolders) {
+      await scanFolder(folder);
+      if (results.length >= limit) break;
+    }
   }
 
   results.sort((a, b) => b.mtime - a.mtime);
@@ -171,9 +179,18 @@ export function relativeTime(timestamp: number): string {
   const hour = 60 * minute;
   const day = 24 * hour;
   if (diff < minute) return "just now";
-  if (diff < hour) return `${Math.floor(diff / minute)} min ago`;
-  if (diff < day) return `${Math.floor(diff / hour)} hours ago`;
-  if (diff < 7 * day) return `${Math.floor(diff / day)} days ago`;
+  if (diff < hour) {
+    const minutes = Math.floor(diff / minute);
+    return `${minutes} min ago`;
+  }
+  if (diff < day) {
+    const hours = Math.floor(diff / hour);
+    return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  }
+  if (diff < 7 * day) {
+    const days = Math.floor(diff / day);
+    return `${days} day${days === 1 ? "" : "s"} ago`;
+  }
   const date = new Date(timestamp);
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }

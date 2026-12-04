@@ -18,7 +18,6 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const webview = webviewView.webview;
     webview.options = {
       enableScripts: true,
-
       localResourceRoots: [
         vscode.Uri.joinPath(this.extensionUri, "build", "vscode"),
         vscode.Uri.joinPath(this.extensionUri, "media"),
@@ -52,7 +51,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     ].join("; ");
 
     return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />

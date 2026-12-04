@@ -244,10 +244,8 @@ export type WebviewMessage =
   | { t: "attachActive"; target: "file" | "selection" }
   | { t: "attachFiles"; paths?: string[]; files?: DroppedFile[]; fallbackText?: string }
   | { t: "searchFiles"; query: string }
-  | { t: "removeContext"; path: string }
   | { t: "command"; name: string; arg?: string }
   | { t: "openSettings" }
   | { t: "copy"; text: string }
   | { t: "openLink"; url: string }
-  | { t: "compact" }
-  | { t: "newSessionWithPrompt"; text: string };
+  | { t: "compact" };

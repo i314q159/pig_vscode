@@ -188,7 +188,7 @@ export class ChatController {
         if (line.trim()) this.output.appendLine(line);
       }
     });
-    this.client.on("exit", (code: number | null, signal: string | null) => {
+    this.client.on("exit", (code: number | null) => {
       if (this.disposing || this.restarting) return;
       this.updateStatus("error", `pig process exited${code !== null ? ` (code ${code})` : ""}`);
       const tail = this.client.stderrTail();
@@ -196,6 +196,7 @@ export class ChatController {
       this.started = undefined;
     });
     this.client.on("protocolError", (message: string) => this.output.appendLine(message));
+    this.client.on("error", (error: Error) => this.output.appendLine(`[pig] ${error.message}`));
 
     this.disposeListeners.push(
       vscode.workspace.onDidChangeConfiguration((event) => {
@@ -248,7 +249,9 @@ export class ChatController {
     void this.ensureFileIconTheme()?.ensureLoaded();
     this.disposeListeners.push(
       webview.onDidReceiveMessage((message: WebviewMessage) => {
-        void this.handleWebviewMessage(message);
+        void this.handleWebviewMessage(message).catch((error) => {
+          this.output.appendLine(`[webview] ${message.t} failed: ${String(error)}`);
+        });
       })
     );
   }
@@ -452,7 +455,7 @@ export class ChatController {
       `[start] ${executable} --mode rpc ${args.join(" ")}  (cwd: ${this.cwd})`
     );
 
-    this.client.start({
+    await this.client.start({
       executable,
       args,
       cwd: this.cwd,
