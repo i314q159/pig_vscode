@@ -2,30 +2,22 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
-/**
- * Resolves file icons from the file icon theme the user currently has active
- * (for example Material Icon Theme), falling back to VS Code's built-in Seti
- * theme. Webviews cannot read the workbench icon theme, so the extension host
- * parses the icon theme JSON and hands the webview a font glyph or an image
- * URI per file.
- */
-
 export interface FileIconFontInfo {
   fontId: string;
-  /** CSS font-family to use for glyph icons. */
+
   family: string;
-  /** Webview URI of the font file. */
+
   uri: string;
   format?: string;
 }
 
 export interface FileIconInfo {
   kind: "font" | "image";
-  /** Font glyph icons. */
+
   family?: string;
   character?: string;
   color?: string;
-  /** Image icons (SVG/PNG). */
+
   uri?: string;
 }
 
@@ -98,11 +90,6 @@ function findThemeContribution(
   return undefined;
 }
 
-/**
- * Extension folders a webview must be allowed to read icons and fonts from.
- * The extensions directory (user or built-in) is used so switching icon themes
- * at runtime keeps working without recreating the webview.
- */
 export function fileIconThemeRoots(): vscode.Uri[] {
   const roots = new Map<string, vscode.Uri>();
   for (const themeId of new Set([activeIconThemeId(), FALLBACK_THEME_ID])) {
@@ -158,7 +145,7 @@ export class FileIconTheme {
     let id: string | undefined = view.fileNames[name];
     if (!id) {
       const parts = name.split(".");
-      // Prefer the longest extension match (e.g. "d.ts" over "ts").
+
       for (let index = 1; index < parts.length; index += 1) {
         const extension = parts.slice(index).join(".");
         const candidate = view.fileExtensions[extension];
@@ -169,7 +156,7 @@ export class FileIconTheme {
       }
     }
     if (!id) {
-      // Font themes such as Seti also map by language id (typescript, python, ...).
+
       const languageId = this.languageIdFor(name);
       if (languageId) id = view.languageIds[languageId];
     }
@@ -220,7 +207,6 @@ export class FileIconTheme {
     return this.view;
   }
 
-  /** Resolves a file's language id from the language contributions of installed extensions. */
   private languageIdFor(name: string): string | undefined {
     const map = this.languageMap || (this.languageMap = this.buildLanguageMap());
     const byName = map.filenames.get(name);
@@ -272,7 +258,6 @@ export class FileIconTheme {
         this.view = undefined;
         return;
       } catch {
-        /* Try the next candidate (built-in Seti fallback). */
       }
     }
   }
@@ -291,7 +276,6 @@ export class FileIconTheme {
           format: source.format,
         });
       } catch {
-        /* Skip fonts that cannot be exposed to the webview. */
       }
     }
     return fonts;

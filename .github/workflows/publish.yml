@@ -1,8 +1,5 @@
 name: Publish Extension (Marketplace)
 
-# Marketplace releases ship the extension only. The Electron desktop app and
-# the Inno Setup installer are built by release.yml.
-
 on:
   push:
     tags:
@@ -21,7 +18,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          # Reuses ~/.npm (including the npx cache) between runs.
           cache: npm
 
       - run: npm ci --prefer-offline --no-audit --no-fund
@@ -29,7 +25,4 @@ jobs:
       - name: Typecheck extension sources
         run: npx tsc --noEmit
 
-      # vsce publish runs vscode:prepublish, which builds with esbuild --production.
-      # Runtime dependencies are bundled into build/, so --no-dependencies
-      # skips vsce's slow npm/yarn dependency walk.
       - run: npx --yes @vscode/vsce publish --oidc --no-dependencies

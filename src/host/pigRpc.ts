@@ -15,10 +15,6 @@ interface PendingRequest {
   timer?: NodeJS.Timeout;
 }
 
-/**
- * A small client for `pig --mode rpc`: JSON Lines on stdin/stdout.
- * Responses are matched by `id`; every record without `type: "response"` is an event.
- */
 export class PigRpcClient extends EventEmitter {
   private child?: ChildProcessWithoutNullStreams;
   private stdoutBuffer = "";
@@ -36,7 +32,7 @@ export class PigRpcClient extends EventEmitter {
     if (this.child) return;
 
     const env = { ...process.env, ...options.env };
-    // A GUI-launched VS Code can have a PATH that lacks common user bin dirs.
+
     const child = spawn(options.executable, ["--mode", "rpc", ...options.args], {
       cwd: options.cwd,
       env,
@@ -121,10 +117,6 @@ export class PigRpcClient extends EventEmitter {
     this.emit("event", record);
   }
 
-  /**
-   * Send a command and wait for its response.
-   * @param timeoutMs 0 disables the timeout (used by long-running commands).
-   */
   request<T = any>(
     type: string,
     payload: Record<string, any> = {},
@@ -133,10 +125,6 @@ export class PigRpcClient extends EventEmitter {
     return this.begin<T>(type, payload, timeoutMs).promise;
   }
 
-  /**
-   * Like request(), but also exposes the command id so streamed events
-   * (for example `bash_execution_update`) can be correlated with it.
-   */
   begin<T = any>(
     type: string,
     payload: Record<string, any> = {},
@@ -167,7 +155,6 @@ export class PigRpcClient extends EventEmitter {
     return { id, promise };
   }
 
-  /** Answer an extension UI dialog. */
   respondUi(response: Record<string, any>): void {
     if (!this.child || !this.child.stdin.writable) return;
     this.child.stdin.write(`${JSON.stringify(response)}\n`);
@@ -184,14 +171,12 @@ export class PigRpcClient extends EventEmitter {
     try {
       child.stdin.end();
     } catch {
-      /* ignore */
     }
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
         try {
           child.kill();
         } catch {
-          /* ignore */
         }
         resolve();
       }, 3000);
@@ -208,7 +193,6 @@ export class PigRpcClient extends EventEmitter {
     try {
       this.child?.kill();
     } catch {
-      /* ignore */
     }
   }
 

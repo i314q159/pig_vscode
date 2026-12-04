@@ -7,7 +7,6 @@ export interface DiffLine {
 
 const MAX_LINES = 700;
 
-/** A small LCS line diff, used for edit-tool previews. */
 export function diffLines(before: string, after: string): DiffLine[] {
   const a = before.replace(/\r\n/g, "\n").split("\n");
   const b = after.replace(/\r\n/g, "\n").split("\n");
@@ -59,7 +58,6 @@ export function diffLines(before: string, after: string): DiffLine[] {
   return result;
 }
 
-/** Collapse long runs of unchanged lines into a single gap marker. */
 export function compactDiff(lines: DiffLine[], context = 3): Array<DiffLine | { kind: "gap"; text: string }> {
   const keep = new Uint8Array(lines.length);
   lines.forEach((line, index) => {

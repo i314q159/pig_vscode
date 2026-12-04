@@ -4,18 +4,13 @@ src/**
 scripts/**
 docs/**
 node_modules/**
-# Only the compiled VS Code bundles and media belong in the VSIX. Exclude
-# every other build product (desktop app/stage, icon, local Electron profiles).
 build/vscode/**/*.map
-build/desktop/**
-build/icon.ico
 build/tmp-*/**
 build/tmp-*.log
 *.vsix
 out/**
 dist/**
 tsconfig.json
-tsconfig.desktop.json
 .gitignore
 .github/**
 debug.log

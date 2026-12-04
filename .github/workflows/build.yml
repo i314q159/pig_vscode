@@ -1,9 +1,5 @@
 name: Build
 
-# Automatic build for every push and pull request. Produces the VS Code
-# extension/webview bundles and the Electron desktop bundles from src/, without
-# packaging the Windows app or installer (release.yml does that on tags).
-
 on:
   push:
     branches: [main]
@@ -16,9 +12,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      # The build only bundles sources; the Electron binary is not needed.
-      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -29,14 +22,12 @@ jobs:
 
       - run: npm ci --prefer-offline --no-audit --no-fund
 
-      - name: Typecheck extension and desktop sources
+      - name: Typecheck sources
         run: npm run typecheck
 
-      - name: Build extension, webview and desktop bundles
+      - name: Build extension and webview bundles
         run: npm run build
 
-      # Guard the Marketplace package: it must contain the compiled extension
-      # and webview only, never src/, scripts/, the Electron app or source maps.
       - name: Package VSIX and verify contents
         run: |
           npm run package
@@ -49,7 +40,7 @@ jobs:
             extension/package.json; do
             echo "$listing" | grep -q "$f" || { echo "::error::$f missing from $vsix"; exit 1; }
           done
-          if echo "$listing" | grep -E 'extension/(src|scripts|docs|node_modules)/|extension/build/desktop/|\.map$'; then
-            echo "::error::$vsix contains desktop or source files"; exit 1
+          if echo "$listing" | grep -E 'extension/(src|scripts|docs|node_modules)/|\.map$'; then
+            echo "::error::$vsix contains source files"; exit 1
           fi
           echo "VSIX contents OK: $vsix"

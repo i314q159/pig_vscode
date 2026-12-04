@@ -1,7 +1,4 @@
-/**
- * Types shared by the extension host and the chat webview.
- * This file must stay free of runtime imports so the webview bundle can use it.
- */
+
 
 export interface ModelInfo {
   provider: string;
@@ -24,10 +21,10 @@ export interface UsageInfo {
   cacheWrite: number;
   total: number;
   cost: number;
-  /** Tokens currently in the model context, when known. */
+
   contextTokens?: number;
   contextWindow?: number;
-  /** 0..100 */
+
   contextPercent?: number;
 }
 
@@ -36,14 +33,12 @@ export interface QueueState {
   followUp: string[];
 }
 
-/** A base64-encoded image the user attached to a prompt. */
 export interface ChatImage {
   data: string;
   mimeType: string;
   name?: string;
 }
 
-/** A persisted PiG session shown in the history panel. */
 export interface SessionInfo {
   path: string;
   id?: string;
@@ -69,14 +64,14 @@ export interface UserItem {
   attachments?: string[];
   images?: ChatImage[];
   queued?: boolean;
-  /** True when file edits made by this turn can still be rolled back. */
+
   canRestore?: boolean;
 }
 
 export interface AssistantBlock {
   type: "text" | "thinking";
   text: string;
-  /** True while this block is still streaming. */
+
   streaming?: boolean;
 }
 
@@ -102,13 +97,13 @@ export interface ToolItem {
   isError?: boolean;
   durationMs?: number;
   details?: any;
-  /** true while the tool streams partial output */
+
   streaming?: boolean;
-  /** The host captured before/after contents for this edit. */
+
   diffAvailable?: boolean;
-  /** The edit can be rolled back to its pre-edit state. */
+
   revertAvailable?: boolean;
-  /** The edit has already been rolled back. */
+
   reverted?: boolean;
 }
 
@@ -150,14 +145,12 @@ export interface UiState {
   commands: SlashCommand[];
   queue: QueueState;
   usage: UsageInfo;
-  /** Status text set by an extension through ctx.ui.setStatus. */
+
   extensionStatus?: string;
   showThinking: boolean;
   autoScroll: boolean;
   error?: string;
 }
-
-/* ----------------------------- Context items ----------------------------- */
 
 export interface ChatContext {
   kind: "selection" | "file";
@@ -166,35 +159,30 @@ export interface ChatContext {
   startLine?: number;
   endLine?: number;
   languageId?: string;
-  /** Added automatically from the editor selection; replaced on the next selection. */
+
   auto?: boolean;
 }
 
-/** A file pasted or dropped into the composer. */
 export interface DroppedFile {
   name: string;
-  /** Absolute path when the host provided one. */
+
   path?: string;
-  /** Text contents when no path was available (webview-side file read). */
+
   text?: string;
-  /** True for files that could not be read as text. */
+
   binary?: boolean;
 }
 
-/* --------------------------- Host -> webview ---------------------------- */
-
-/** File icon resolved from the user's active file icon theme. */
 export interface FileIconInfo {
   kind: "font" | "image";
-  /** Font glyph icons. */
+
   family?: string;
   character?: string;
   color?: string;
-  /** Image icons (SVG/PNG). */
+
   uri?: string;
 }
 
-/** Font backing the icon theme's glyph icons. */
 export interface FileIconFont {
   fontId: string;
   family: string;
@@ -231,8 +219,6 @@ export type HostMessage =
   | { t: "image.add"; image: ChatImage }
   | { t: "sessions"; sessions: SessionInfo[]; current?: string }
   | { t: "scrollToBottom" };
-
-/* --------------------------- Webview -> host ---------------------------- */
 
 export type WebviewMessage =
   | { t: "ready" }

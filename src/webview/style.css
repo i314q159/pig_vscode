@@ -1,8 +1,36 @@
 :root {
   --pig-accent: #f2659c;
+  --pig-accent-strong: #e94f8a;
   --pig-accent-soft: rgba(242, 101, 156, 0.14);
   --pig-success: #3fb950;
   --pig-error: #f85149;
+
+  --pig-surface: color-mix(in srgb, currentColor 5%, transparent);
+  --pig-surface-strong: color-mix(in srgb, currentColor 9%, transparent);
+  --pig-border: color-mix(in srgb, currentColor 13%, transparent);
+  --pig-border-strong: color-mix(in srgb, currentColor 22%, transparent);
+  --pig-muted: color-mix(in srgb, currentColor 58%, transparent);
+
+  --pig-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --pig-ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --pig-radius-sm: 8px;
+  --pig-radius-md: 12px;
+  --pig-radius-lg: 16px;
+  --pig-radius-xl: 20px;
+  --pig-shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.06), 0 6px 20px rgba(0, 0, 0, 0.08);
+  --pig-shadow-pop: 0 2px 6px rgba(0, 0, 0, 0.12), 0 14px 38px rgba(0, 0, 0, 0.26);
+  --pig-composer-height: 148px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 html,
@@ -16,9 +44,11 @@ body {
 body {
   background: var(--vscode-sideBar-background, var(--vscode-editor-background));
   color: var(--vscode-foreground);
-  font-family: var(--vscode-font-family);
+  font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", sans-serif);
   font-size: var(--vscode-font-size, 13px);
+  font-synthesis: none;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 #app {
@@ -33,21 +63,21 @@ body {
   display: none !important;
 }
 
-/* --------------------------------- Topbar --------------------------------- */
-
 .topbar {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.22));
+  padding: 6px 8px 6px 10px;
+  border-bottom: 1px solid var(--pig-border);
+  background: color-mix(in srgb, var(--vscode-sideBar-background, transparent) 92%, transparent);
 }
 
 .brand-logo {
-  width: 22px;
-  height: 22px;
-  flex: 0 0 22px;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border-radius: 6px;
 }
 
 .brand {
@@ -59,14 +89,14 @@ body {
 }
 
 .brand-name {
-  font-weight: 650;
+  font-weight: 640;
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: -0.005em;
 }
 
 .session-name {
   font-size: 10.5px;
-  opacity: 0.65;
+  color: var(--pig-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -83,31 +113,41 @@ body {
   display: grid;
   place-items: center;
   border: none;
-  border-radius: 6px;
+  border-radius: 7px;
   background: none;
   color: var(--vscode-icon-foreground, var(--vscode-foreground));
   cursor: pointer;
-  opacity: 0.8;
+  opacity: 0.62;
+  transition: opacity 120ms var(--pig-ease), background 120ms var(--pig-ease),
+    transform 160ms var(--pig-ease-spring);
 }
 
 .icon-button:hover {
   opacity: 1;
-  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+  background: var(--pig-surface-strong);
 }
 
-/* -------------------------------- Messages -------------------------------- */
+.icon-button:active {
+  transform: scale(0.92);
+}
+
+.icon-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--vscode-focusBorder, var(--pig-accent));
+}
 
 .messages {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 12px 12px 10px;
+  padding: 14px 14px 8px;
+  overscroll-behavior: contain;
 }
 
 .list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .empty {
@@ -117,58 +157,80 @@ body {
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 9px;
-  padding: 18px 8px;
+  gap: 10px;
+  padding: 24px 10px;
 }
 
 .empty-logo {
-  width: 58px;
-  height: 58px;
-  opacity: 0.95;
+  width: 64px;
+  height: 64px;
+  opacity: 0.96;
+  filter: drop-shadow(0 10px 28px rgba(242, 101, 156, 0.28));
+  animation: settle-in 420ms var(--pig-ease) both;
 }
 
 .empty h1 {
-  margin: 4px 0 0;
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  margin: 6px 0 0;
+  font-size: 19px;
+  font-weight: 620;
+  letter-spacing: -0.022em;
+  animation: rise-in 420ms var(--pig-ease) 40ms both;
 }
 
 .empty-sub {
   margin: 0;
-  max-width: 330px;
-  font-size: 12px;
+  max-width: 322px;
+  color: var(--pig-muted);
+  font-size: 12.5px;
   line-height: 1.6;
-  opacity: 0.68;
+  animation: rise-in 420ms var(--pig-ease) 80ms both;
 }
 
 .suggestions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 6px;
-  margin-top: 6px;
+  gap: 7px;
+  margin-top: 8px;
+  animation: rise-in 420ms var(--pig-ease) 120ms both;
 }
 
 .suggestion {
-  border: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.3));
-  background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.12));
-  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
-  padding: 5px 10px;
+  border: 1px solid var(--pig-border);
+  background: var(--pig-surface);
+  color: var(--vscode-foreground, inherit);
+  padding: 6px 12px;
   border-radius: 999px;
   font-family: inherit;
   font-size: 11.5px;
+  letter-spacing: -0.005em;
   cursor: pointer;
+  transition: background 140ms var(--pig-ease), border-color 140ms var(--pig-ease),
+    transform 220ms var(--pig-ease-spring), box-shadow 140ms var(--pig-ease);
 }
 
 .suggestion:hover {
-  background: var(--vscode-button-secondaryHoverBackground, rgba(128, 128, 128, 0.22));
+  background: var(--pig-surface-strong);
+  border-color: var(--pig-border-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--pig-shadow-soft);
+}
+
+.suggestion:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.suggestion:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--vscode-focusBorder, var(--pig-accent));
 }
 
 .empty-hint {
-  margin-top: 12px;
+  margin-top: 14px;
+  color: var(--pig-muted);
   font-size: 10.5px;
-  opacity: 0.45;
+  opacity: 0.75;
+  animation: rise-in 420ms var(--pig-ease) 160ms both;
 }
 
 .msg {
@@ -177,16 +239,21 @@ body {
   max-width: 100%;
 }
 
+.msg.msg-in {
+  animation: rise-in 260ms var(--pig-ease) both;
+}
+
 .msg.user {
   justify-content: flex-end;
 }
 
 .bubble {
-  max-width: 88%;
-  padding: 8px 11px;
-  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.22));
-  border-radius: 12px;
-  background: var(--vscode-input-background, rgba(128, 128, 128, 0.12));
+  position: relative;
+  max-width: 86%;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--pig-accent) 20%, transparent);
+  border-radius: 16px 16px 5px 16px;
+  background: color-mix(in srgb, var(--pig-accent) 9%, transparent);
   font-size: 12.5px;
 }
 
@@ -194,6 +261,7 @@ body {
   white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.55;
+  letter-spacing: -0.003em;
 }
 
 .attachment-row {
@@ -222,12 +290,13 @@ body {
 }
 
 .avatar {
-  width: 20px;
-  height: 20px;
-  flex: 0 0 20px;
-  margin-top: 2px;
-  border-radius: 5px;
+  width: 19px;
+  height: 19px;
+  flex: 0 0 19px;
+  margin-top: 1px;
+  border-radius: 5.5px;
   object-fit: contain;
+  box-shadow: 0 0 0 1px var(--pig-border);
 }
 
 .avatar-fallback {
@@ -264,11 +333,10 @@ body {
   white-space: pre-wrap;
 }
 
-/* -------------------------------- Markdown -------------------------------- */
-
 .markdown {
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.62;
+  letter-spacing: -0.003em;
   word-break: break-word;
 }
 
@@ -281,7 +349,7 @@ body {
 }
 
 .markdown p {
-  margin: 0 0 8px;
+  margin: 0 0 9px;
 }
 
 .markdown h1,
@@ -385,13 +453,11 @@ body {
   max-width: 100%;
 }
 
-/* ------------------------------ Code blocks ------------------------------- */
-
 .code-block {
-  margin: 8px 0;
+  margin: 9px 0;
   overflow: hidden;
-  border: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.25));
-  border-radius: 8px;
+  border: 1px solid var(--pig-border);
+  border-radius: 11px;
   background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.1));
 }
 
@@ -399,9 +465,9 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 3px 8px;
-  border-bottom: 1px solid rgba(128, 128, 128, 0.18);
-  background: rgba(128, 128, 128, 0.1);
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--pig-border);
+  background: var(--pig-surface);
   font-size: 10.5px;
 }
 
@@ -412,20 +478,21 @@ body {
 }
 
 .copy-code {
-  padding: 2px 6px;
+  padding: 2px 7px;
   border: none;
-  border-radius: 4px;
+  border-radius: 5px;
   background: none;
   color: inherit;
   font-family: inherit;
   font-size: 10.5px;
   opacity: 0.6;
   cursor: pointer;
+  transition: opacity 120ms var(--pig-ease), background 120ms var(--pig-ease);
 }
 
 .copy-code:hover {
   opacity: 1;
-  background: rgba(128, 128, 128, 0.18);
+  background: var(--pig-surface-strong);
 }
 
 .code-block pre {
@@ -499,24 +566,32 @@ body {
   color: var(--pig-success);
 }
 
-/* -------------------------------- Thinking -------------------------------- */
-
 .thinking {
-  padding: 5px 9px;
-  border: 1px dashed rgba(128, 128, 128, 0.32);
-  border-radius: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--pig-border);
+  border-radius: 10px;
+  background: var(--pig-surface);
   font-size: 11.5px;
-  opacity: 0.88;
+  color: var(--pig-muted);
+  transition: background 140ms var(--pig-ease);
+}
+
+.thinking:hover {
+  background: var(--pig-surface-strong);
 }
 
 .thinking summary {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   list-style: none;
   cursor: pointer;
-  opacity: 0.75;
   user-select: none;
+}
+
+.thinking summary:focus-visible {
+  outline: none;
+  color: var(--vscode-foreground, inherit);
 }
 
 .thinking summary::-webkit-details-marker {
@@ -531,15 +606,20 @@ body {
   flex: 0 0 6px;
 }
 
+.thinking.streaming .thinking-dot {
+  animation: breathe 1.8s var(--pig-ease) infinite;
+}
+
 .thinking-body {
   max-height: 320px;
   margin-top: 6px;
+  padding-left: 13px;
   overflow: auto;
+  border-left: 1px solid var(--pig-border);
   font-family: var(--vscode-editor-font-family, inherit);
   font-size: 11.5px;
-  line-height: 1.55;
+  line-height: 1.58;
   white-space: pre-wrap;
-  opacity: 0.8;
 }
 
 .typing {
@@ -578,7 +658,76 @@ body {
   }
 }
 
-/* -------------------------------- Tool cards ------------------------------- */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes settle-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+::selection {
+  background: color-mix(in srgb, var(--pig-accent) 32%, transparent);
+}
 
 .msg.tool {
   display: block;
@@ -586,20 +735,30 @@ body {
 
 .tool-card {
   overflow: hidden;
-  border: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.25));
-  border-radius: 9px;
-  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.06));
+  border: 1px solid var(--pig-border);
+  border-radius: 11px;
+  background: var(--pig-surface);
+  transition: border-color 140ms var(--pig-ease), background 140ms var(--pig-ease);
+}
+
+.tool-card:hover {
+  border-color: var(--pig-border-strong);
 }
 
 .tool-card summary.tool-head {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 9px;
+  padding: 7px 10px;
   list-style: none;
   font-size: 11.5px;
   cursor: pointer;
   user-select: none;
+}
+
+.tool-card summary.tool-head:focus-visible {
+  outline: none;
+  background: var(--pig-surface-strong);
 }
 
 .tool-head::-webkit-details-marker {
@@ -625,6 +784,7 @@ body {
 .tool-verb {
   font-weight: 600;
   flex: 0 0 auto;
+  letter-spacing: -0.005em;
 }
 
 .tool-target {
@@ -644,7 +804,7 @@ body {
 .tool-meta {
   flex: 0 0 auto;
   font-size: 10px;
-  opacity: 0.5;
+  color: var(--pig-muted);
   white-space: nowrap;
 }
 
@@ -652,8 +812,8 @@ body {
   flex: 0 0 auto;
   font-size: 14px;
   line-height: 1;
-  opacity: 0.45;
-  transition: transform 0.15s;
+  opacity: 0.42;
+  transition: transform 200ms var(--pig-ease);
 }
 
 .tool-card[open] .tool-chevron {
@@ -704,21 +864,21 @@ body {
 
 .open-file {
   align-self: flex-start;
-  padding: 3px 9px;
-  border: none;
-  border-radius: 5px;
-  background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.15));
+  padding: 3px 10px;
+  border: 1px solid var(--pig-border);
+  border-radius: 7px;
+  background: var(--pig-surface);
   color: var(--vscode-button-secondaryForeground, inherit);
   font-family: inherit;
   font-size: 11px;
   cursor: pointer;
+  transition: background 130ms var(--pig-ease), border-color 130ms var(--pig-ease);
 }
 
 .open-file:hover {
-  background: var(--vscode-button-secondaryHoverBackground, rgba(128, 128, 128, 0.25));
+  background: var(--pig-surface-strong);
+  border-color: var(--pig-border-strong);
 }
-
-/* ---------------------------------- Diff ---------------------------------- */
 
 .diff-block {
   overflow: hidden;
@@ -781,17 +941,15 @@ body {
   opacity: 0.45;
 }
 
-/* ---------------------------------- Notes --------------------------------- */
-
 .note-card {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 7px 10px;
-  border: 1px solid rgba(128, 128, 128, 0.25);
+  padding: 8px 11px;
+  border: 1px solid var(--pig-border);
   border-left: 3px solid var(--vscode-textLink-foreground, #4daafc);
-  border-radius: 7px;
-  background: rgba(128, 128, 128, 0.07);
+  border-radius: 10px;
+  background: var(--pig-surface);
   font-size: 11.5px;
 }
 
@@ -833,16 +991,15 @@ body {
   font-size: 11.5px;
 }
 
-/* --------------------------------- Requests -------------------------------- */
-
 .request-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 11px;
-  border: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.3));
-  border-radius: 9px;
-  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));
+  gap: 9px;
+  padding: 11px 12px;
+  border: 1px solid var(--pig-border-strong);
+  border-radius: 12px;
+  background: var(--vscode-editorWidget-background, var(--pig-surface));
+  box-shadow: var(--pig-shadow-soft);
 }
 
 .request-title {
@@ -865,33 +1022,45 @@ body {
 }
 
 .primary-button {
-  padding: 4px 12px;
+  padding: 5px 13px;
   border: none;
-  border-radius: 5px;
+  border-radius: 7px;
   background: var(--vscode-button-background, var(--pig-accent));
   color: var(--vscode-button-foreground, #fff);
   font-family: inherit;
   font-size: 11.5px;
   cursor: pointer;
+  transition: background 130ms var(--pig-ease), transform 160ms var(--pig-ease-spring);
 }
 
 .primary-button:hover {
   background: var(--vscode-button-hoverBackground, #d94f86);
 }
 
+.primary-button:active {
+  transform: scale(0.97);
+}
+
 .ghost-button {
-  padding: 3px 10px;
-  border: 1px solid rgba(128, 128, 128, 0.4);
-  border-radius: 5px;
+  padding: 4px 11px;
+  border: 1px solid var(--pig-border-strong);
+  border-radius: 7px;
   background: transparent;
   color: inherit;
   font-family: inherit;
   font-size: 11.5px;
   cursor: pointer;
+  transition: background 130ms var(--pig-ease);
 }
 
 .ghost-button:hover {
-  background: rgba(128, 128, 128, 0.15);
+  background: var(--pig-surface-strong);
+}
+
+.primary-button:focus-visible,
+.ghost-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--vscode-focusBorder, var(--pig-accent));
 }
 
 .request-input {
@@ -942,18 +1111,17 @@ body {
   color: var(--vscode-descriptionForeground, #999);
 }
 
-/* --------------------------------- Composer -------------------------------- */
-
 .composer {
   position: relative;
   flex: 0 0 auto;
-  padding: 8px 12px 10px;
+  padding: 10px 12px 8px;
   background: var(--vscode-sideBar-background, transparent);
 }
 
 .composer.drop-active .input-shell {
-  border-color: var(--vscode-focusBorder, var(--pig-accent));
+  border-color: var(--pig-accent);
   background: var(--vscode-list-dropBackground, var(--pig-accent-soft));
+  box-shadow: 0 0 0 3px var(--pig-accent-soft);
 }
 
 .contexts {
@@ -968,11 +1136,12 @@ body {
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  padding: 1px 4px 1px 8px;
-  border: 1px solid rgba(242, 101, 156, 0.3);
+  padding: 2px 4px 2px 9px;
+  border: 1px solid color-mix(in srgb, var(--pig-accent) 26%, transparent);
   border-radius: 999px;
   background: var(--pig-accent-soft);
   font-size: 10.5px;
+  animation: rise-in 180ms var(--pig-ease) both;
 }
 
 .context-label {
@@ -1002,16 +1171,23 @@ body {
 .input-shell {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px 8px;
-  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.28));
-  border-radius: 12px;
-  background: var(--vscode-input-background, rgba(128, 128, 128, 0.08));
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  gap: 7px;
+  padding: 11px 12px 9px;
+  border: 1px solid var(--pig-border);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--vscode-input-background, transparent) 90%, transparent);
+  box-shadow: var(--pig-shadow-soft);
+  transition: border-color 160ms var(--pig-ease), box-shadow 200ms var(--pig-ease),
+    background 160ms var(--pig-ease);
+}
+
+.input-shell:hover {
+  border-color: var(--pig-border-strong);
 }
 
 .input-shell:focus-within {
-  border-color: var(--vscode-focusBorder, var(--pig-accent));
+  border-color: color-mix(in srgb, var(--pig-accent) 62%, transparent);
+  box-shadow: 0 0 0 3px var(--pig-accent-soft), var(--pig-shadow-soft);
 }
 
 .input-wrap {
@@ -1021,7 +1197,6 @@ body {
   min-width: 0;
 }
 
-/* Bottom row inside the composer card: “+”, model · thinking, send. */
 .composer-toolbar {
   display: flex;
   align-items: center;
@@ -1069,17 +1244,17 @@ body {
   align-items: center;
   min-width: 0;
   max-width: 100%;
-  padding: 3px 7px;
+  padding: 3px 8px;
   border: none;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
-  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.95));
+  color: var(--pig-muted);
   font-family: var(--vscode-font-family);
   font-size: 11.5px;
   line-height: 1.5;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
+  transition: background 120ms var(--pig-ease), color 120ms var(--pig-ease);
 }
 
 .picker-trigger > span {
@@ -1092,7 +1267,7 @@ body {
 .picker-trigger:hover,
 .picker.open .picker-trigger,
 .picker-trigger:focus-visible {
-  background: rgba(128, 128, 128, 0.16);
+  background: var(--pig-surface-strong);
   color: var(--vscode-foreground, inherit);
   outline: none;
 }
@@ -1103,7 +1278,6 @@ body {
   cursor: default;
 }
 
-/* Opens upward so the list is never clipped at the bottom of the panel. */
 .picker-menu {
   position: absolute;
   left: 0;
@@ -1111,14 +1285,20 @@ body {
   z-index: 40;
   width: max-content;
   min-width: 100%;
-  max-width: 240px;
-  max-height: 240px;
+  max-width: 250px;
+  max-height: 250px;
   overflow-y: auto;
-  padding: 4px;
-  border: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.35));
-  border-radius: 8px;
+  padding: 5px;
+  border: 1px solid var(--pig-border);
+  border-radius: 12px;
   background: var(--vscode-dropdown-background, var(--vscode-input-background, #2b2b2b));
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--pig-shadow-pop);
+  transform-origin: bottom left;
+  animation: pop-in 160ms var(--pig-ease) both;
+}
+
+.thinking-pick .picker-menu {
+  transform-origin: bottom right;
 }
 
 .thinking-pick .picker-menu {
@@ -1133,9 +1313,9 @@ body {
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  padding: 4px 8px;
+  padding: 6px 9px;
   border: none;
-  border-radius: 5px;
+  border-radius: 7px;
   background: transparent;
   color: var(--vscode-dropdown-foreground, inherit);
   font-family: var(--vscode-font-family);
@@ -1148,7 +1328,7 @@ body {
 
 .picker-item:hover,
 .picker-item:focus {
-  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.2));
+  background: var(--pig-surface-strong);
   outline: none;
 }
 
@@ -1158,6 +1338,7 @@ body {
 
 .picker-item .check {
   flex: 0 0 auto;
+  color: var(--pig-accent);
   opacity: 0;
   font-size: 10px;
 }
@@ -1181,72 +1362,109 @@ body {
   opacity: 0.45;
 }
 
-
 #input {
   flex: 1;
   width: 100%;
   min-width: 0;
-  min-height: 32px;
+  min-height: 30px;
   max-height: 220px;
-  padding: 2px;
+  padding: 1px 2px;
   border: none;
   outline: none;
   background: transparent;
   color: var(--vscode-input-foreground, inherit);
   font-family: var(--vscode-font-family);
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.5;
   resize: none;
+}
+
+#input::placeholder {
+  color: var(--vscode-input-placeholderForeground, rgba(128, 128, 128, 0.85));
 }
 
 .input-placeholder {
   position: absolute;
   inset: 0;
-  padding: 2px;
+  padding: 1px 2px;
   overflow: hidden;
   color: var(--vscode-input-placeholderForeground, rgba(128, 128, 128, 0.85));
   font-family: var(--vscode-font-family);
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.5;
   white-space: nowrap;
   pointer-events: none;
+  transition: opacity 160ms var(--pig-ease);
 }
 
 .attach-button,
 .send-button {
   display: grid;
   place-items: center;
-  flex: 0 0 26px;
-  width: 26px;
-  height: 26px;
+  flex: 0 0 27px;
+  width: 27px;
+  height: 27px;
   border: none;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
-  color: var(--vscode-descriptionForeground, inherit);
+  color: var(--pig-muted);
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
+  transition: background 130ms var(--pig-ease), color 130ms var(--pig-ease),
+    transform 180ms var(--pig-ease-spring), box-shadow 160ms var(--pig-ease);
 }
 
 .attach-button:hover,
 .send-button:hover {
-  background: rgba(128, 128, 128, 0.16);
+  background: var(--pig-surface-strong);
   color: var(--vscode-foreground, inherit);
 }
 
+.attach-button:active,
+.send-button:active {
+  transform: scale(0.92);
+}
+
+.attach-button:focus-visible,
+.send-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--vscode-focusBorder, var(--pig-accent));
+}
+
 .send-button {
-  flex: 0 0 28px;
-  width: 28px;
-  height: 28px;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
+  background: var(--pig-surface-strong);
+  color: var(--pig-muted);
+}
+
+.send-button.ready {
+  background: var(--pig-accent);
+  color: #fff;
+  box-shadow: 0 2px 10px rgba(242, 101, 156, 0.38);
+}
+
+.send-button.ready:hover {
+  background: var(--pig-accent-strong);
+  color: #fff;
+  transform: scale(1.04);
+}
+
+.send-button.ready:active {
+  transform: scale(0.96);
 }
 
 .send-button.is-stop {
+  background: transparent;
   color: var(--vscode-errorForeground, #c94a4a);
+  box-shadow: none;
 }
 
 .send-button.is-stop:hover {
-  background: rgba(248, 81, 73, 0.16);
+  background: rgba(248, 81, 73, 0.14);
   color: var(--vscode-errorForeground, #c94a4a);
+  transform: none;
 }
 
 .composer-bar {
@@ -1255,8 +1473,9 @@ body {
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  margin-top: 7px;
-  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.9));
+  margin-top: 8px;
+  padding: 0 2px;
+  color: var(--pig-muted);
   font-size: 10.5px;
 }
 
@@ -1294,16 +1513,24 @@ body {
 }
 
 .hint {
-  margin-top: 4px;
+  max-height: 20px;
+  margin-top: 5px;
   overflow: hidden;
   font-size: 10px;
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
-  opacity: 0.5;
+  color: var(--pig-muted);
+  opacity: 0.62;
+  transition: max-height 240ms var(--pig-ease), margin 240ms var(--pig-ease),
+    opacity 200ms var(--pig-ease);
 }
 
-/* ---------------------------------- Menu ---------------------------------- */
+.has-messages .hint {
+  max-height: 0;
+  margin-top: 0;
+  opacity: 0;
+}
 
 .menu {
   position: absolute;
@@ -1313,29 +1540,36 @@ body {
   z-index: 20;
   max-height: 260px;
   margin-bottom: 6px;
-  padding: 4px;
+  padding: 5px;
   overflow-y: auto;
-  border: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.35));
-  border-radius: 8px;
+  border: 1px solid var(--pig-border);
+  border-radius: 12px;
   background: var(--vscode-editorWidget-background, #252526);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--pig-shadow-pop);
+  transform-origin: bottom center;
+  animation: pop-in 160ms var(--pig-ease) both;
 }
 
 .menu-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 8px;
-  border-radius: 5px;
+  padding: 6px 9px;
+  border-radius: 7px;
   font-size: 11.5px;
   white-space: nowrap;
   cursor: pointer;
+  transition: background 100ms var(--pig-ease);
 }
 
 .menu-row.active,
 .menu-row:hover {
-  background: var(--vscode-list-activeSelectionBackground, #04395e);
-  color: var(--vscode-list-activeSelectionForeground, #fff);
+  background: var(--pig-accent-soft);
+  color: var(--vscode-foreground, inherit);
+}
+
+.menu-row.active .menu-name {
+  color: var(--pig-accent);
 }
 
 .menu-name {
@@ -1383,7 +1617,6 @@ body {
   color: var(--vscode-descriptionForeground, inherit);
 }
 
-/* Glyph icons from a font-based icon theme (e.g. the built-in Seti theme). */
 .menu-file-icon.glyph {
   border-radius: 0;
   background: transparent;
@@ -1393,7 +1626,6 @@ body {
   line-height: 1;
 }
 
-/* Image icons from an icon theme such as Material Icon Theme. */
 .menu-file-icon.image {
   display: block;
   border-radius: 0;
@@ -1401,23 +1633,22 @@ body {
   object-fit: contain;
 }
 
-/* ---------------------------------- Toast --------------------------------- */
-
 .toast {
   position: absolute;
   top: 10px;
   left: 50%;
   z-index: 30;
   max-width: 82%;
-  padding: 5px 12px;
+  padding: 6px 14px;
   transform: translateX(-50%);
-  border: 1px solid rgba(128, 128, 128, 0.35);
+  border: 1px solid var(--pig-border);
   border-radius: 999px;
   background: var(--vscode-notifications-background, #333);
   color: var(--vscode-notifications-foreground, #eee);
   font-size: 11px;
   text-align: center;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--pig-shadow-pop);
+  animation: toast-in 220ms var(--pig-ease) both;
 }
 
 .toast.error {
@@ -1428,31 +1659,36 @@ body {
   border-color: var(--vscode-testing-iconPassed, var(--pig-success));
 }
 
-/* ---------------------------------- Jump ---------------------------------- */
-
 .jump {
   position: absolute;
   right: 16px;
-  bottom: 148px;
+  bottom: calc(var(--pig-composer-height, 148px) + 12px);
   z-index: 10;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid rgba(128, 128, 128, 0.35);
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--pig-border);
   border-radius: 50%;
   background: var(--vscode-button-secondaryBackground, rgba(60, 60, 60, 0.92));
   color: inherit;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--pig-shadow-soft);
   transform: rotate(180deg);
+  transition: background 140ms var(--pig-ease), transform 200ms var(--pig-ease-spring),
+    box-shadow 140ms var(--pig-ease);
 }
 
 .jump:hover {
   background: var(--vscode-button-secondaryHoverBackground, rgba(90, 90, 90, 0.95));
+  transform: rotate(180deg) translateY(2px);
+  box-shadow: var(--pig-shadow-pop);
 }
 
-/* -------------------------------- Spinners -------------------------------- */
+.jump:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--vscode-focusBorder, var(--pig-accent));
+}
 
 .spinner {
   display: inline-block;
@@ -1469,8 +1705,6 @@ body {
     transform: rotate(360deg);
   }
 }
-
-/* ------------------------------- Scrollbars ------------------------------- */
 
 ::-webkit-scrollbar {
   width: 8px;
@@ -1490,27 +1724,27 @@ body {
   background: transparent;
 }
 
-/* ----------------------------- Session history ----------------------------- */
-
 .session-panel {
   flex: 0 0 auto;
   max-height: 48%;
   display: flex;
   flex-direction: column;
-  border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.22));
+  border-bottom: 1px solid var(--pig-border);
   background: var(--vscode-sideBar-background, var(--vscode-editor-background));
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--pig-shadow-pop);
+  animation: sheet-in 220ms var(--pig-ease) both;
 }
 
 .session-panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 6px 6px 12px;
+  padding: 8px 8px 8px 14px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 620;
   letter-spacing: 0.02em;
-  opacity: 0.8;
+  color: var(--pig-muted);
+  text-transform: uppercase;
 }
 
 .session-list {
@@ -1526,24 +1760,25 @@ body {
   flex-direction: column;
   gap: 2px;
   width: 100%;
-  padding: 7px 9px;
+  padding: 8px 10px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 9px;
   background: none;
   color: inherit;
   text-align: left;
   cursor: pointer;
   font-family: inherit;
+  transition: background 120ms var(--pig-ease);
 }
 
 .session-item:hover,
 .session-item:focus-visible {
-  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.14));
+  background: var(--pig-surface-strong);
   outline: none;
 }
 
 .session-item.active {
-  border-color: rgba(242, 101, 156, 0.35);
+  border-color: color-mix(in srgb, var(--pig-accent) 32%, transparent);
   background: var(--pig-accent-soft);
 }
 
@@ -1570,8 +1805,6 @@ body {
   opacity: 0.55;
 }
 
-/* ------------------------------- Image input ------------------------------- */
-
 .images {
   display: flex;
   flex-wrap: wrap;
@@ -1583,10 +1816,11 @@ body {
   position: relative;
   width: 52px;
   height: 52px;
-  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.28));
-  border-radius: 8px;
+  border: 1px solid var(--pig-border);
+  border-radius: 10px;
   overflow: hidden;
-  background: rgba(128, 128, 128, 0.1);
+  background: var(--pig-surface);
+  animation: settle-in 180ms var(--pig-ease) both;
 }
 
 .image-chip img {
@@ -1634,8 +1868,6 @@ body {
   border: 1px solid rgba(128, 128, 128, 0.25);
 }
 
-/* ------------------------------ Edit actions ------------------------------- */
-
 .msg.user {
   flex-direction: column;
   align-items: flex-end;
@@ -1648,8 +1880,8 @@ body {
 }
 
 .restore-button {
-  padding: 2px 8px;
-  border: 1px solid rgba(242, 101, 156, 0.35);
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--pig-accent) 32%, transparent);
   border-radius: 999px;
   background: var(--pig-accent-soft);
   color: inherit;
@@ -1657,6 +1889,7 @@ body {
   font-size: 10.5px;
   cursor: pointer;
   opacity: 0.85;
+  transition: opacity 120ms var(--pig-ease), background 120ms var(--pig-ease);
 }
 
 .restore-button:hover {
@@ -1672,18 +1905,20 @@ body {
 }
 
 .tool-action {
-  padding: 3px 9px;
-  border: none;
-  border-radius: 5px;
-  background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.15));
+  padding: 3px 10px;
+  border: 1px solid var(--pig-border);
+  border-radius: 7px;
+  background: var(--pig-surface);
   color: var(--vscode-button-secondaryForeground, inherit);
   font-family: inherit;
   font-size: 11px;
   cursor: pointer;
+  transition: background 130ms var(--pig-ease), border-color 130ms var(--pig-ease);
 }
 
 .tool-action:hover {
-  background: var(--vscode-button-secondaryHoverBackground, rgba(128, 128, 128, 0.25));
+  background: var(--pig-surface-strong);
+  border-color: var(--pig-border-strong);
 }
 
 .revert-action {

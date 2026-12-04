@@ -5,7 +5,6 @@ Set-Location -LiteralPath $root
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $root 'package.json') | ConvertFrom-Json
 $vsixPath = Join-Path $root ("build/vscode/{0}-{1}.vsix" -f $manifest.name, $manifest.version)
 
-# vsce package runs vscode:prepublish, which builds with --production.
 npx --yes '@vscode/vsce' package --out build/vscode
 if ($LASTEXITCODE -ne 0) {
     throw "VSIX packaging failed (exit code $LASTEXITCODE)"

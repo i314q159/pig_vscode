@@ -25,7 +25,6 @@ export function resolveAgentDir(configured: string): string {
   return path.join(os.homedir(), ".pig", "agent");
 }
 
-/** The directory name PiG uses for a project: --C--Users-name-Documents-...-- */
 export function sessionFolderName(cwd: string): string {
   return `--${cwd.replace(/[:\\/]/g, "-")}--`;
 }
@@ -54,7 +53,6 @@ async function parseJsonLines(text: string): Promise<any[]> {
     try {
       records.push(JSON.parse(trimmed));
     } catch {
-      // A slice can cut a line in half; ignore unparsable fragments.
     }
   }
   return records;
@@ -114,10 +112,6 @@ async function summarizeSession(file: string): Promise<SessionSummary | undefine
   };
 }
 
-/**
- * List persisted PiG sessions for a project directory, newest first.
- * Falls back to scanning every project folder when the encoded folder is absent.
- */
 export async function listSessions(
   agentDir: string,
   cwd: string,

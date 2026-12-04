@@ -26,11 +26,6 @@ declare function acquireVsCodeApi(): {
 
 const vscode = acquireVsCodeApi();
 
-/**
- * Draft state persisted with vscode.setState(). It survives webview reloads,
- * which is what makes the development hot reload feel seamless: rebuilt
- * scripts/styles refresh the document while the typed draft stays.
- */
 interface PersistedWebviewState {
   draft?: string;
   contexts?: ChatContext[];
@@ -40,9 +35,6 @@ interface PersistedWebviewState {
 
 const savedState: PersistedWebviewState = vscode.getState() || {};
 
-/* --------------------------------- Elements -------------------------------- */
-
-/** PiG brand icon, injected by the host so message avatars match the product. */
 const logoSrc = document.getElementById("app")?.getAttribute("data-logo") || "";
 
 const messagesEl = document.getElementById("messages") as HTMLElement;
@@ -51,7 +43,7 @@ const emptyEl = document.getElementById("empty") as HTMLElement;
 const jumpEl = document.getElementById("jump") as HTMLButtonElement;
 const composerEl = document.getElementById("composer") as HTMLElement;
 const contextsEl = document.getElementById("contexts") as HTMLElement;
-// The standalone demo page reuses this bundle; its markup may lack these panels.
+
 const imagesEl = document.getElementById("images") as HTMLElement | null;
 const sessionPanelEl = document.getElementById("sessionPanel") as HTMLElement | null;
 const sessionListEl = document.getElementById("sessionList") as HTMLElement | null;
@@ -84,8 +76,6 @@ const queueEl = document.getElementById("queue") as HTMLElement;
 const toastEl = document.getElementById("toast") as HTMLElement;
 const hintEl = document.getElementById("hint") as HTMLElement;
 
-/* ---------------------------------- State ---------------------------------- */
-
 let ui: UiState = {
   status: "starting",
   models: [],
@@ -114,7 +104,7 @@ type MenuEntry =
   | { kind: "slash"; name: string; description?: string; builtin?: boolean }
   | { kind: "file"; path: string; icon?: FileIconInfo };
 let menuEntries: MenuEntry[] = [];
-// Set when Enter is pressed before the debounced file search has answered.
+
 let menuApplyOnResults = false;
 let mentionStart = -1;
 let mentionEnd = -1;
@@ -123,8 +113,6 @@ let mentionTimer: number | undefined;
 let toastTimer: number | undefined;
 let assistantFrame = 0;
 const pendingAssistants = new Set<string>();
-
-/* --------------------------------- Helpers --------------------------------- */
 
 function div(className: string): HTMLDivElement {
   const element = document.createElement("div");
@@ -146,7 +134,6 @@ function updateJumpButton(): void {
   jumpEl.classList.toggle("hidden", isNearBottom());
 }
 
-/** Persists the composer draft, contexts and scroll position across reloads. */
 function saveWebviewState(debounce = false): void {
   if (debounce) {
     if (stateSaveTimer) window.clearTimeout(stateSaveTimer);
@@ -188,7 +175,6 @@ function truncate(value: string, max: number): string {
   return `${value.slice(0, max)}\n...(truncated, ${value.length} chars total)`;
 }
 
-/** Removes terminal escape sequences (ANSI colors, cursor moves) from command output. */
 function stripTerminalCodes(value: string): string {
   return value
     .replace(/(?:\u001B\[|\u009B)[0-?]*[ -/]*[@-~]/g, "")
@@ -207,17 +193,15 @@ function showToast(level: "info" | "warning" | "error" | "success", message: str
   }, 4200);
 }
 
-/* ------------------------------- Markdown/UI ------------------------------- */
-
 function assistantBlocksHtml(item: AssistantItem): string {
   let html = "";
   item.blocks.forEach((block, index) => {
     if (block.type === "thinking") {
       if (!ui.showThinking) return;
-      const label = block.streaming ? "Thinking..." : "Thought";
+      const label = block.streaming ? "Thinking…" : "Thought";
       const key = `${item.id}:${index}`;
       const open = openThinkingState.get(key) ?? false;
-      html += `<details class="thinking"${open ? " open" : ""} data-key="${key}"><summary><span class="thinking-dot"></span><span>${label}</span></summary><div class="thinking-body" data-block="${index}">${escapeText(
+      html += `<details class="thinking${block.streaming ? " streaming" : ""}"${open ? " open" : ""} data-key="${key}"><summary><span class="thinking-dot"></span><span>${label}</span></summary><div class="thinking-body" data-block="${index}">${escapeText(
         block.text
       )}</div></details>`;
     } else if (block.text.trim()) {
@@ -234,8 +218,7 @@ function assistantBlocksHtml(item: AssistantItem): string {
 }
 
 function renderAssistantBody(item: AssistantItem, target: HTMLElement): void {
-  // Streaming re-renders replace the whole body, so keep each visible
-  // thinking block scrolled where the user left it (or follow the tail).
+
   const scrolls = new Map<string, { top: number; follow: boolean }>();
   for (const body of target.querySelectorAll<HTMLElement>(".thinking-body[data-block]")) {
     const key = body.dataset.block || "";
@@ -520,8 +503,7 @@ function buildToolItem(item: ToolItem): HTMLElement {
   const display = toolDisplay(item);
   const details = document.createElement("details");
   details.className = `tool-card ${item.status}`;
-  // Tool activity (run/read/edit/...) is collapsed by default; users expand
-  // the ones they want to inspect, and that choice is remembered.
+
   details.open = openToolState.get(item.id) ?? false;
   details.addEventListener("toggle", () => openToolState.set(item.id, details.open));
 
@@ -672,6 +654,8 @@ function appendItem(item: ChatItem): void {
   const stick = isNearBottom();
   const element = buildItem(item);
   elementById.set(item.id, element);
+  element.classList.add("msg-in");
+  element.addEventListener("animationend", () => element.classList.remove("msg-in"), { once: true });
   listEl.appendChild(element);
   updateEmptyState();
   if (stick && ui.autoScroll) scrollToBottom(true);
@@ -690,6 +674,7 @@ function updateItem(item: ChatItem): void {
 
 function updateEmptyState(): void {
   emptyEl.classList.toggle("hidden", items.length > 0);
+  document.body.classList.toggle("has-messages", items.length > 0);
 }
 
 function renderAll(): void {
@@ -704,8 +689,6 @@ function renderAll(): void {
   updateEmptyState();
   scrollToBottom(true);
 }
-
-/* --------------------------------- Controls -------------------------------- */
 
 const THINKING_LABELS: Record<string, string> = {
   off: "Off",
@@ -739,7 +722,6 @@ function closeAllPickers(): void {
   for (const picker of pickers) picker.close();
 }
 
-/** Dropdown used by the model and thinking-level controls. Opens upward. */
 class Picker {
   private options: PickerOption[] = [];
   private selected = "";
@@ -777,7 +759,7 @@ class Picker {
         this.moveFocus(event.key === "ArrowDown" ? 1 : -1);
       }
     });
-    // Keep clicks inside the picker from reaching the document close handler.
+
     this.root.addEventListener("click", (event) => event.stopPropagation());
     pickers.push(this);
   }
@@ -921,6 +903,18 @@ function renderThinkingSelect(): void {
   thinkingPicker.setTitle(`Thinking effort: ${THINKING_TITLES[current] || current}`);
 }
 
+function hasComposerContent(): boolean {
+  return inputEl.value.trim().length > 0 || contexts.length > 0 || images.length > 0;
+}
+
+function updateSendState(): void {
+  const streaming = ui.status === "streaming";
+  const ready = hasComposerContent() && !streaming;
+  sendBtn.classList.toggle("ready", ready);
+  sendBtn.classList.toggle("is-idle", !hasComposerContent() && !streaming);
+  sendBtn.setAttribute("aria-disabled", String(!hasComposerContent() && !streaming));
+}
+
 function renderStatus(): void {
   sessionNameEl.textContent = ui.sessionName || "";
   sessionNameEl.title = ui.sessionFile || ui.sessionId || "";
@@ -955,6 +949,7 @@ function renderStatus(): void {
     ui.usage?.contextTokens !== undefined && ui.usage?.contextWindow
       ? `${ui.usage.contextTokens} / ${ui.usage.contextWindow} tokens`
       : "";
+  updateSendState();
 }
 
 function applyStatePatch(patch: Partial<UiState>): void {
@@ -994,10 +989,11 @@ function renderContexts(): void {
     chip.append(label, remove);
     contextsEl.appendChild(chip);
   });
+  updateSendState();
 }
 
 function addContext(context: ChatContext): void {
-  // Keep at most one automatically captured editor selection: the newest one.
+
   if (context.auto) contexts = contexts.filter((existing) => !existing.auto);
   const key = `${context.kind}|${context.path}|${context.startLine ?? ""}|${context.endLine ?? ""}`;
   if (contexts.some((existing) => `${existing.kind}|${existing.path}|${existing.startLine ?? ""}|${existing.endLine ?? ""}` === key)) {
@@ -1010,10 +1006,8 @@ function addContext(context: ChatContext): void {
   saveWebviewState();
 }
 
-/* --------------------------------- Images ---------------------------------- */
-
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-/** Keeps the whole prompt comfortably below PiG's 16 MiB command limit. */
+
 const MAX_TOTAL_IMAGE_BYTES = 9 * 1024 * 1024;
 const MAX_IMAGES = 8;
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
@@ -1054,6 +1048,7 @@ function renderImages(): void {
     chip.append(img, remove);
     imagesEl.appendChild(chip);
   });
+  updateSendState();
 }
 
 function addImage(image: ChatImage): void {
@@ -1093,8 +1088,6 @@ function readImageFile(file: File): Promise<ChatImage | undefined> {
     reader.readAsDataURL(file);
   });
 }
-
-/* ----------------------------- Session history ----------------------------- */
 
 function closeSessionPanel(): void {
   sessionPanelEl?.classList.add("hidden");
@@ -1148,8 +1141,6 @@ function autoResize(): void {
   inputPlaceholderEl.classList.toggle("hidden", inputEl.value.length > 0);
 }
 
-/* ---------------------------------- Menus ---------------------------------- */
-
 const BUILTIN_COMMANDS = [
   { name: "new", description: "Start a new session" },
   { name: "compact", description: "Compact the current context" },
@@ -1174,7 +1165,6 @@ interface FileIconSpec {
   color?: string;
 }
 
-/** Colored extension badges for the @ mention menu, VS Code style. */
 const FILE_ICONS: Record<string, FileIconSpec> = {
   ts: { label: "TS", background: "#3178c6" },
   tsx: { label: "TS", background: "#3178c6" },
@@ -1241,7 +1231,6 @@ const FILE_ICONS: Record<string, FileIconSpec> = {
 
 const loadedIconFonts = new Set<string>();
 
-/** Injects the @font-face rules used by icon themes with font glyphs (e.g. Seti). */
 function ensureFileIconFonts(fonts: FileIconFont[]): void {
   for (const font of fonts) {
     if (!font.fontId || loadedIconFonts.has(font.fontId)) continue;
@@ -1274,7 +1263,6 @@ function fileIcon(entry: { path: string; icon?: FileIconInfo }): HTMLElement {
     return image;
   }
 
-  // Fallback badges when no icon theme (or no icon for this file type) is available.
   const name = basename(entry.path).toLowerCase();
   const dot = name.lastIndexOf(".");
   const ext = dot > 0 ? name.slice(dot + 1) : "";
@@ -1342,7 +1330,7 @@ function showSlashMenu(query: string): void {
   }
   menuEntries = entries.slice(0, 30);
   menuIndex = 0;
-  // With no matches there is nothing to pick, so let Enter send the text as-is.
+
   if (!menuEntries.length) {
     closeMenu();
     return;
@@ -1353,8 +1341,7 @@ function showSlashMenu(query: string): void {
 
 function showMentionMenu(query: string): void {
   menuMode = "mention";
-  // Hide the stale list while the debounce runs. Enter is held until the new
-  // results arrive instead of submitting the raw text.
+
   if (query !== mentionQuery) {
     menuEntries = [];
     menuIndex = 0;
@@ -1392,7 +1379,7 @@ function applyMenuEntry(index: number): void {
     }
     return;
   }
-  // File mention: turn it into a context chip so paths with spaces still work.
+
   const caret = inputEl.selectionStart ?? inputEl.value.length;
   const value = inputEl.value;
   const start = mentionStart >= 0 ? mentionStart : value.lastIndexOf("@", caret);
@@ -1414,6 +1401,7 @@ function insertText(text: string, at?: number): void {
   const position = start + text.length;
   inputEl.setSelectionRange(position, position);
   autoResize();
+  updateSendState();
   inputEl.focus();
   saveWebviewState();
 }
@@ -1442,8 +1430,6 @@ function updateMenusFromInput(): void {
   closeMenu();
 }
 
-/* ---------------------------------- Sending -------------------------------- */
-
 function submit(): void {
   const value = inputEl.value;
   if (!value.trim() && contexts.length === 0 && images.length === 0) return;
@@ -1463,8 +1449,6 @@ function submit(): void {
   inputEl.focus();
   saveWebviewState();
 }
-
-/* -------------------------------- Host events ------------------------------- */
 
 window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
   const message = event.data;
@@ -1551,7 +1535,7 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
         menuEntries = message.items.map((item) => ({ kind: "file", path: item.path, icon: item.icon }));
         menuIndex = 0;
         if (!menuEntries.length) {
-          // Nothing matched: close the menu so the next Enter sends the text.
+
           closeMenu();
           break;
         }
@@ -1584,8 +1568,6 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
   }
 });
 
-/* ----------------------------- File attachments ----------------------------- */
-
 const MAX_TEXT_ATTACHMENT = 512 * 1024;
 
 const TEXT_ATTACHMENT_EXTENSIONS = new Set([
@@ -1613,7 +1595,6 @@ function fileUriList(data: DataTransfer): string[] {
   return paths;
 }
 
-/** VS Code's explorer drag data: a JSON array of absolute paths. */
 function codeFilesList(data: DataTransfer): string[] {
   const raw = data.getData("CodeFiles");
   if (!raw) return [];
@@ -1625,7 +1606,6 @@ function codeFilesList(data: DataTransfer): string[] {
   }
 }
 
-/** Recognizes clipboard text that is just one or more absolute file paths. */
 function lookedLikeFilePaths(text: string): string[] | undefined {
   const lines = text
     .split(/\r?\n/)
@@ -1635,7 +1615,6 @@ function lookedLikeFilePaths(text: string): string[] | undefined {
   return lines.every((line) => /^(file:\/\/|[a-z]:[\\/]|\/)/i.test(line)) ? lines : undefined;
 }
 
-/** Files from a clipboard or drop, including image-only clipboard payloads. */
 function dataTransferFiles(data: DataTransfer): File[] {
   const files = Array.from(data.files || []);
   for (const item of Array.from(data.items || [])) {
@@ -1655,12 +1634,7 @@ async function attachFromDataTransfer(data: DataTransfer, fallbackText?: string)
   const files: DroppedFile[] = [];
   let localImages = 0;
   for (const file of dataTransferFiles(data)) {
-    const desktopBridge = (
-      window as unknown as { pigDesktop?: { getPathForFile?: (file: File) => string } }
-    ).pigDesktop;
-    const nativePath =
-      (file as File & { path?: string }).path ||
-      (desktopBridge?.getPathForFile ? desktopBridge.getPathForFile(file) : "");
+    const nativePath = (file as File & { path?: string }).path || "";
     if (typeof nativePath === "string" && nativePath) {
       paths.push(nativePath);
       continue;
@@ -1740,11 +1714,13 @@ composerEl.addEventListener("drop", (event) => {
   void attachFromDataTransfer(data);
 });
 
-/* -------------------------------- DOM events -------------------------------- */
-
 sendBtn.addEventListener("click", () => {
   if (ui.status === "streaming") {
     vscode.postMessage({ t: "stop" });
+    return;
+  }
+  if (!hasComposerContent()) {
+    inputEl.focus();
     return;
   }
   submit();
@@ -1778,14 +1754,13 @@ document.addEventListener("keydown", (event) => {
 inputEl.addEventListener("input", () => {
   autoResize();
   updateMenusFromInput();
+  updateSendState();
   saveWebviewState();
 });
 
 inputEl.addEventListener("keydown", (event) => {
   if (event.isComposing) return;
-  // While a menu is active (even if a @ search is still pending) keys belong to
-  // the menu. Falling through here would submit the raw text instead of the
-  // highlighted entry.
+
   if (menuMode) {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -1803,7 +1778,7 @@ inputEl.addEventListener("keydown", (event) => {
       if (menuEntries.length) {
         applyMenuEntry(menuIndex);
       } else if (menuMode === "mention") {
-        // Wait for the debounced file search, then apply its first match.
+
         menuApplyOnResults = true;
       }
       return;
@@ -1855,7 +1830,7 @@ const ATTACH_OPTIONS: PickerOption[] = [
 ];
 
 const attachPicker = new Picker(attachPickerEl, attachBtn, attachLabelEl, attachMenuEl, (value) => {
-  // This menu is an action list, not a choice list: never keep a check mark.
+
   attachPicker.setOptions(ATTACH_OPTIONS, "");
   if (value === "browse") {
     vscode.postMessage({ t: "pickFiles" });
@@ -1921,8 +1896,6 @@ document.addEventListener("click", (event) => {
   if (!composerEl.contains(event.target as Node)) closeMenu();
 });
 
-/* ---------------------------------- Init ----------------------------------- */
-
 inputEl.value = savedState.draft || "";
 renderModelSelect();
 renderThinkingSelect();
@@ -1930,4 +1903,17 @@ renderStatus();
 renderContexts();
 autoResize();
 updateEmptyState();
+
+function syncComposerHeight(): void {
+  document.documentElement.style.setProperty(
+    "--pig-composer-height",
+    `${composerEl.offsetHeight}px`
+  );
+}
+
+if (typeof ResizeObserver !== "undefined") {
+  new ResizeObserver(syncComposerHeight).observe(composerEl);
+}
+syncComposerHeight();
+
 vscode.postMessage({ t: "ready" });

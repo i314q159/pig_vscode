@@ -92,7 +92,6 @@ function imageMimeType(filePath: string): string | undefined {
   return IMAGE_MIME_BY_EXTENSION[path.extname(filePath).toLowerCase()];
 }
 
-/** Extracts image blocks from a persisted user message. */
 function messageImages(message: any): ChatImage[] {
   if (!message || !Array.isArray(message.content)) return [];
   const images: ChatImage[] = [];
@@ -107,13 +106,12 @@ function messageImages(message: any): ChatImage[] {
   return images;
 }
 
-/** One captured before/after pair for a file edit made by the agent. */
 interface EditSnapshot {
   toolCallId: string;
   anchorId?: string;
   absPath: string;
   displayPath: string;
-  /** File contents before the edit; null means the file did not exist. */
+
   before: string | null;
   after: string | null;
   valid: boolean;
@@ -168,9 +166,8 @@ export class ChatController {
   private viewVisible = false;
   private autoSelectionTimer?: NodeJS.Timeout;
 
-  /** File edits captured while the agent runs, for diff view and rollback. */
   private editSnapshots = new Map<string, EditSnapshot>();
-  /** The user message whose turn is currently running. */
+
   private activeAnchorId?: string;
 
   constructor(
@@ -216,7 +213,7 @@ export class ChatController {
         if (folderNow) {
           this.cwd = folderNow.uri.fsPath;
           this.state.cwd = this.cwd;
-          // A different workspace must not reuse the previous file list/icons.
+
           this.fileList = undefined;
           this.fileIcons = undefined;
           this.post({ t: "state.patch", patch: { cwd: this.cwd } });
@@ -233,8 +230,6 @@ export class ChatController {
     await this.client.stop();
     this.statusBar.dispose();
   }
-
-  /* ------------------------------- Webview ------------------------------- */
 
   attach(webview: vscode.Webview): void {
     this.webview = webview;
@@ -258,7 +253,6 @@ export class ChatController {
     }
   }
 
-  /** Tracks whether the PiG view is on screen so editor selections only auto-attach when useful. */
   setViewVisible(visible: boolean): void {
     this.viewVisible = visible;
     if (!visible && this.autoSelectionTimer) {
@@ -267,7 +261,6 @@ export class ChatController {
     }
   }
 
-  /** The persisted file of the active Session, when PiG has written it. */
   get sessionFile(): string | undefined {
     return this.state.sessionFile;
   }
@@ -314,8 +307,6 @@ export class ChatController {
     await vscode.commands.executeCommand("pig.chatView.focus");
     await this.waitForWebviewReady();
   }
-
-  /* ------------------------------- Commands ------------------------------- */
 
   async focus(): Promise<void> {
     await this.reveal();
@@ -415,8 +406,6 @@ export class ChatController {
     void this.ensureStarted().catch((error) => this.reportStartError(error));
   }
 
-  /* ------------------------------ Lifecycle ------------------------------ */
-
   private ensureStarted(): Promise<void> {
     if (this.started) return this.started;
     this.started = this.startInternal().catch((error) => {
@@ -507,7 +496,6 @@ export class ChatController {
       try {
         if (fs.statSync(candidate).isFile()) return candidate;
       } catch {
-        /* try next */
       }
     }
     return value;
@@ -578,7 +566,6 @@ export class ChatController {
         if (target === resolved || target.startsWith(resolved + path.sep)) return true;
       }
     } catch {
-      /* no saved decisions */
     }
     return false;
   }
@@ -599,10 +586,6 @@ export class ChatController {
     };
   }
 
-  /**
-   * Mouse selections in the active editor are attached to the composer while
-   * the PiG view is visible, so the user can highlight code and then just type.
-   */
   private handleEditorSelection(event: vscode.TextEditorSelectionChangeEvent): void {
     if (!this.viewVisible || !this.webview) return;
     if (event.kind !== vscode.TextEditorSelectionChangeKind.Mouse) return;
@@ -625,8 +608,6 @@ export class ChatController {
       this.postWhenReady({ t: "context.add", context });
     }, 250);
   }
-
-  /* ---------------------------- Webview messages --------------------------- */
 
   private async handleWebviewMessage(message: WebviewMessage): Promise<void> {
     switch (message.t) {
@@ -732,8 +713,6 @@ export class ChatController {
         this.output.appendLine(`[ui] unknown command ${name} ${arg || ""}`);
     }
   }
-
-  /* -------------------------------- Sending -------------------------------- */
 
   async sendPrompt(text: string, contexts: ChatContext[] = [], images: ChatImage[] = []): Promise<void> {
     const original = text.trim();
@@ -861,7 +840,6 @@ export class ChatController {
     const blocks: string[] = [];
     let budget = 400_000;
 
-    // Expand @file mentions typed in the composer into inline file context.
     const explicitPaths = new Set(contexts.map((context) => context.path.toLowerCase()));
     for (const mention of this.mentionedPaths(text)) {
       if (explicitPaths.has(mention.toLowerCase())) continue;
@@ -878,7 +856,6 @@ export class ChatController {
         blocks.push(block);
         budget -= block.length;
       } catch {
-        /* Not a file: leave the mention as plain text. */
       }
     }
     for (const context of contexts.slice(0, 12)) {
@@ -1001,8 +978,6 @@ export class ChatController {
     if (!runWasActive) this.updateStatus("idle");
   }
 
-  /* ------------------------------ Session ops ----------------------------- */
-
   async newSession(): Promise<void> {
     try {
       await this.ensureStarted();
@@ -1022,28 +997,6 @@ export class ChatController {
     void this.postSessions();
   }
 
-  /**
-   * Renames the active Session through the RPC `set_session_name` command.
-   * The desktop sidebar uses this; the VS Code UI shows PiG's own session name.
-   */
-  async renameCurrentSession(name: string): Promise<void> {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    await this.ensureStarted();
-    try {
-      await this.client.request("set_session_name", { name: trimmed }, 30_000);
-    } catch (error) {
-      this.pushNote(
-        "error",
-        `Failed to rename the session: ${error instanceof Error ? error.message : String(error)}`
-      );
-      throw error;
-    }
-    this.updateState({ sessionName: trimmed });
-    await Promise.allSettled([this.refreshSessionMeta(), this.postSessions()]);
-  }
-
-  /** Lists the project's persisted sessions for the in-chat history panel. */
   private async postSessions(): Promise<void> {
     const sessions = await listSessions(this.agentDir, this.cwd, 40);
     const current = this.state.sessionFile;
@@ -1304,8 +1257,6 @@ export class ChatController {
     return { items, toolItemIds };
   }
 
-  /* ------------------------------- State load ------------------------------ */
-
   private async refreshSessionMeta(): Promise<void> {
     const data = await this.client.request("get_state", {}, 30_000);
     const model = normalizeModel(data?.model);
@@ -1335,7 +1286,7 @@ export class ChatController {
     const list = (Array.isArray(data) ? data : data?.models || [])
       .map((raw: any) => normalizeModel(raw))
       .filter(Boolean) as ModelInfo[];
-    // De-duplicate by provider + id while keeping order.
+
     const seen = new Set<string>();
     const models = list.filter((model) => {
       const key = `${model.provider}/${model.id}`;
@@ -1366,7 +1317,6 @@ export class ChatController {
         this.updateState({ thinkingLevels: levels.map((level: any) => String(level)) });
       }
     } catch {
-      /* Older versions may not support the command. */
     }
   }
 
@@ -1390,7 +1340,6 @@ export class ChatController {
         },
       });
     } catch {
-      /* statistics are best-effort */
     }
   }
 
@@ -1416,12 +1365,10 @@ export class ChatController {
     }
   }
 
-  /* --------------------------------- Events -------------------------------- */
-
   private handleEvent(event: any): void {
     if (!event || typeof event.type !== "string") return;
     if (this.output) {
-      // Keep a lightweight trace for troubleshooting.
+
       if (event.type === "error" || event.type === "extension_error") {
         this.output.appendLine(`[event] ${JSON.stringify(event).slice(0, 2000)}`);
       }
@@ -1540,10 +1487,6 @@ export class ChatController {
     this.pushItem(item);
   }
 
-  /**
-   * Mirrors the in-flight streaming blocks onto the chat item so a snapshot
-   * (for example after a webview hot reload) contains the partial reply.
-   */
   private syncAssistantItem(): void {
     const current = this.currentAssistant;
     if (!current) return;
@@ -1659,8 +1602,7 @@ export class ChatController {
       for (const block of message.content || []) {
         if (block?.type === "toolCall") {
           this.addOrUpdateTool(block.id, block.name, block.arguments || {}, "pending");
-          // The assistant message ends before its tools run, so this reads the
-          // file while it still holds the pre-edit contents.
+
           this.captureBeforeEdit(block.id, block.name, block.arguments || {});
         }
       }
@@ -1737,8 +1679,6 @@ export class ChatController {
       | undefined;
   }
 
-  /* --------------------------- Edit snapshots ------------------------------ */
-
   private readTextFileSync(filePath: string): FileReadResult {
     try {
       const stat = fs.statSync(filePath);
@@ -1754,7 +1694,6 @@ export class ChatController {
     }
   }
 
-  /** Reads the file before an edit tool runs, so the change can be shown and undone. */
   private captureBeforeEdit(
     toolCallId: string,
     toolName: string,
@@ -1772,7 +1711,7 @@ export class ChatController {
         .map((edit: any) => (typeof edit?.oldText === "string" ? edit.oldText : ""))
         .filter(Boolean);
       if (oldTexts.length && read.text !== null && !oldTexts.every((text: string) => read.text!.includes(text))) {
-        // The file no longer matches the pre-edit text: the write already landed.
+
         return;
       }
     }
@@ -1789,7 +1728,6 @@ export class ChatController {
     });
   }
 
-  /** Records the post-edit contents once the tool finishes. */
   private finishEditSnapshot(toolCallId: string): void {
     const snapshot = this.editSnapshots.get(toolCallId);
     if (!snapshot || snapshot.valid) return;
@@ -1837,7 +1775,6 @@ export class ChatController {
     }
   }
 
-  /** Opens the captured before/after contents in VS Code's native diff editor. */
   private async openEditDiff(toolCallId: string): Promise<void> {
     const snapshot = this.editSnapshots.get(toolCallId);
     if (!snapshot || !snapshot.valid) {
@@ -1867,11 +1804,6 @@ export class ChatController {
     }
   }
 
-  /**
-   * Restores one file edit. With `ask`, a file whose contents changed after the
-   * edit gets a confirmation prompt; without it (checkpoint restore), the edit
-   * is skipped instead, so external changes are never overwritten silently.
-   */
   private async revertEdit(toolCallId: string, ask: boolean): Promise<boolean> {
     const snapshot = this.editSnapshots.get(toolCallId);
     if (!snapshot || !snapshot.valid) return false;
@@ -1923,7 +1855,6 @@ export class ChatController {
     return true;
   }
 
-  /** Rolls back every file edit made at or after the given user message. */
   private async restoreCheckpoint(itemId: string): Promise<void> {
     const anchorIndexes = new Map<string, number>();
     this.items.forEach((item, index) => {
@@ -1972,8 +1903,6 @@ export class ChatController {
       this.pushNote("warning", "Nothing was restored because the files changed since those edits.");
     }
   }
-
-  /* -------------------------- Extension UI requests ------------------------ */
 
   private handleUiRequest(request: any): void {
     const method = request.method;
@@ -2049,8 +1978,6 @@ export class ChatController {
     }
   }
 
-  /* --------------------------------- Files --------------------------------- */
-
   private async openFileInEditor(filePath: string, search?: string): Promise<void> {
     const absolute = path.isAbsolute(filePath) ? filePath : path.join(this.cwd, filePath);
     try {
@@ -2082,7 +2009,6 @@ export class ChatController {
     await this.attachFiles(picked.map((uri) => uri.fsPath), []);
   }
 
-  /** Attaches the active editor file or its current selection from the + menu. */
   private async attachActive(target: "file" | "selection"): Promise<void> {
     const editor = vscode.window.activeTextEditor;
     if (!editor) {
@@ -2134,7 +2060,6 @@ export class ChatController {
     return folder ? vscode.Uri.joinPath(folder.uri, value) : vscode.Uri.file(path.join(this.cwd, value));
   }
 
-  /** Resolves files pasted or dropped into the composer into context chips. */
   private async attachFiles(paths: string[], files: DroppedFile[], fallbackText?: string): Promise<void> {
     const seen = new Set<string>();
     let added = 0;
@@ -2212,7 +2137,7 @@ export class ChatController {
     }
 
     if (!added) {
-      // Pasting a path that is not a readable file should behave like a normal paste.
+
       if (fallbackText) {
         this.postWhenReady({ t: "insertText", text: fallbackText });
       } else {
@@ -2270,8 +2195,6 @@ export class ChatController {
     });
     this.post({ t: "mention.results", query, items, fonts: icons?.fontInfos() });
   }
-
-  /* --------------------------------- Helpers ------------------------------- */
 
   private updateStatus(status: UiState["status"], error?: string): void {
     this.updateState({ status, error });

@@ -18,8 +18,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const webview = webviewView.webview;
     webview.options = {
       enableScripts: true,
-      // Allow the webview to load the built bundle and icons/fonts from the
-      // user's icon theme extension.
+
       localResourceRoots: [
         vscode.Uri.joinPath(this.extensionUri, "build", "vscode"),
         vscode.Uri.joinPath(this.extensionUri, "media"),
@@ -52,7 +51,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       `script-src 'nonce-${nonce}'`,
     ].join("; ");
 
-    return /* html */ `<!DOCTYPE html>
+    return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
