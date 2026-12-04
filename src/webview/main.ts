@@ -14,7 +14,7 @@ import type {
   ToolItem,
   UiState,
   WebviewMessage,
-} from "../src/protocol";
+} from "../host/protocol";
 import { compactDiff, diffLines } from "./diff";
 import { escapeText, renderMarkdown } from "./markdown";
 
@@ -114,6 +114,8 @@ type MenuEntry =
   | { kind: "slash"; name: string; description?: string; builtin?: boolean }
   | { kind: "file"; path: string; icon?: FileIconInfo };
 let menuEntries: MenuEntry[] = [];
+// Set when Enter is pressed before the debounced file search has answered.
+let menuApplyOnResults = false;
 let mentionStart = -1;
 let mentionEnd = -1;
 let mentionQuery = "\u0000";
@@ -1161,6 +1163,7 @@ function closeMenu(): void {
   menuMode = null;
   menuEntries = [];
   menuIndex = 0;
+  menuApplyOnResults = false;
   menuEl.classList.add("hidden");
   menuEl.innerHTML = "";
 }
@@ -1337,20 +1340,27 @@ function showSlashMenu(query: string): void {
       entries.push({ kind: "slash", name: command.name, description: command.description });
     }
   }
-  menuMode = "slash";
   menuEntries = entries.slice(0, 30);
   menuIndex = 0;
+  // With no matches there is nothing to pick, so let Enter send the text as-is.
+  if (!menuEntries.length) {
+    closeMenu();
+    return;
+  }
+  menuMode = "slash";
   renderMenu();
 }
 
 function showMentionMenu(query: string): void {
   menuMode = "mention";
-  // Keep the previous results visible while the debounce runs.
+  // Hide the stale list while the debounce runs. Enter is held until the new
+  // results arrive instead of submitting the raw text.
   if (query !== mentionQuery) {
     menuEntries = [];
     menuIndex = 0;
+    menuApplyOnResults = false;
     menuEl.innerHTML = "";
-    menuEl.classList.remove("hidden");
+    menuEl.classList.add("hidden");
   }
   mentionQuery = query;
   if (mentionTimer) window.clearTimeout(mentionTimer);
@@ -1540,7 +1550,16 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
         ensureFileIconFonts(message.fonts || []);
         menuEntries = message.items.map((item) => ({ kind: "file", path: item.path, icon: item.icon }));
         menuIndex = 0;
+        if (!menuEntries.length) {
+          // Nothing matched: close the menu so the next Enter sends the text.
+          closeMenu();
+          break;
+        }
         renderMenu();
+        if (menuApplyOnResults) {
+          menuApplyOnResults = false;
+          applyMenuEntry(0);
+        }
       }
       break;
     case "context.add":
@@ -1636,7 +1655,12 @@ async function attachFromDataTransfer(data: DataTransfer, fallbackText?: string)
   const files: DroppedFile[] = [];
   let localImages = 0;
   for (const file of dataTransferFiles(data)) {
-    const nativePath = (file as File & { path?: string }).path;
+    const desktopBridge = (
+      window as unknown as { pigDesktop?: { getPathForFile?: (file: File) => string } }
+    ).pigDesktop;
+    const nativePath =
+      (file as File & { path?: string }).path ||
+      (desktopBridge?.getPathForFile ? desktopBridge.getPathForFile(file) : "");
     if (typeof nativePath === "string" && nativePath) {
       paths.push(nativePath);
       continue;
@@ -1759,22 +1783,29 @@ inputEl.addEventListener("input", () => {
 
 inputEl.addEventListener("keydown", (event) => {
   if (event.isComposing) return;
-  if (menuMode && menuEntries.length) {
-    if (event.key === "ArrowDown") {
+  // While a menu is active (even if a @ search is still pending) keys belong to
+  // the menu. Falling through here would submit the raw text instead of the
+  // highlighted entry.
+  if (menuMode) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      menuIndex = (menuIndex + 1) % menuEntries.length;
-      renderMenu();
-      return;
-    }
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      menuIndex = (menuIndex - 1 + menuEntries.length) % menuEntries.length;
-      renderMenu();
+      if (menuEntries.length) {
+        menuIndex =
+          event.key === "ArrowDown"
+            ? (menuIndex + 1) % menuEntries.length
+            : (menuIndex - 1 + menuEntries.length) % menuEntries.length;
+        renderMenu();
+      }
       return;
     }
     if (event.key === "Enter" || event.key === "Tab") {
       event.preventDefault();
-      applyMenuEntry(menuIndex);
+      if (menuEntries.length) {
+        applyMenuEntry(menuIndex);
+      } else if (menuMode === "mention") {
+        // Wait for the debounced file search, then apply its first match.
+        menuApplyOnResults = true;
+      }
       return;
     }
     if (event.key === "Escape") {

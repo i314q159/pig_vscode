@@ -216,6 +216,9 @@ export class ChatController {
         if (folderNow) {
           this.cwd = folderNow.uri.fsPath;
           this.state.cwd = this.cwd;
+          // A different workspace must not reuse the previous file list/icons.
+          this.fileList = undefined;
+          this.fileIcons = undefined;
           this.post({ t: "state.patch", patch: { cwd: this.cwd } });
         }
       }),
@@ -223,11 +226,11 @@ export class ChatController {
     );
   }
 
-  dispose(): void {
+  async dispose(): Promise<void> {
     this.disposing = true;
     if (this.autoSelectionTimer) clearTimeout(this.autoSelectionTimer);
     for (const listener of this.disposeListeners) listener.dispose();
-    void this.client.stop();
+    await this.client.stop();
     this.statusBar.dispose();
   }
 
@@ -262,6 +265,11 @@ export class ChatController {
       clearTimeout(this.autoSelectionTimer);
       this.autoSelectionTimer = undefined;
     }
+  }
+
+  /** The persisted file of the active Session, when PiG has written it. */
+  get sessionFile(): string | undefined {
+    return this.state.sessionFile;
   }
 
   private post(message: HostMessage): void {
@@ -1012,6 +1020,27 @@ export class ChatController {
     await Promise.allSettled([this.refreshSessionMeta(), this.refreshCommands(), this.refreshThinkingLevels()]);
     void this.refreshStats();
     void this.postSessions();
+  }
+
+  /**
+   * Renames the active Session through the RPC `set_session_name` command.
+   * The desktop sidebar uses this; the VS Code UI shows PiG's own session name.
+   */
+  async renameCurrentSession(name: string): Promise<void> {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    await this.ensureStarted();
+    try {
+      await this.client.request("set_session_name", { name: trimmed }, 30_000);
+    } catch (error) {
+      this.pushNote(
+        "error",
+        `Failed to rename the session: ${error instanceof Error ? error.message : String(error)}`
+      );
+      throw error;
+    }
+    this.updateState({ sessionName: trimmed });
+    await Promise.allSettled([this.refreshSessionMeta(), this.postSessions()]);
   }
 
   /** Lists the project's persisted sessions for the in-chat history panel. */

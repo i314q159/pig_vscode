@@ -1,7 +1,7 @@
 /*
  * Standalone theme and layout for the browser version of the PiG chat UI.
- * The chat surface itself comes from ../media/chat.css (built from
- * webview/style.css); this file supplies the VS Code theme variables the
+ * The chat surface itself comes from ../build/vscode/chat.css (built from
+ * src/webview/style.css); this file supplies the VS Code theme variables the
  * webview normally inherits, plus the conversation sidebar shell.
  */
 
@@ -60,6 +60,108 @@
   --pig-accent-soft: rgba(71, 163, 129, 0.16);
 }
 
+/* Windows light theme (Settings → Personalization → Colors → app mode). The
+ * desktop app sets nativeTheme.themeSource to "system", so Chromium flips this
+ * media query whenever the OS theme changes. */
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+
+    /* VS Code Light Modern-ish palette. */
+    --vscode-foreground: #3b3b3b;
+    --vscode-editor-background: #ffffff;
+    --vscode-sideBar-background: #f8f8f8;
+    --vscode-editorWidget-background: #f8f8f8;
+    --vscode-editorWidget-border: #e5e5e5;
+    --vscode-panel-border: #e5e5e5;
+    --vscode-focusBorder: #1a7f64;
+    --vscode-icon-foreground: #424242;
+    --vscode-descriptionForeground: #717171;
+    --vscode-errorForeground: #cd3131;
+    --vscode-editorWarning-foreground: #bf8803;
+    --vscode-input-background: #ffffff;
+    --vscode-input-foreground: #3b3b3b;
+    --vscode-input-border: #cecece;
+    --vscode-input-placeholderForeground: #767676;
+    --vscode-dropdown-background: #ffffff;
+    --vscode-dropdown-foreground: #3b3b3b;
+    --vscode-button-background: #1a7f64;
+    --vscode-button-foreground: #ffffff;
+    --vscode-button-hoverBackground: #146952;
+    --vscode-button-secondaryBackground: #e8e8e8;
+    --vscode-button-secondaryForeground: #3b3b3b;
+    --vscode-button-secondaryHoverBackground: #dcdcdc;
+    --vscode-list-hoverBackground: #f2f2f2;
+    --vscode-list-activeSelectionBackground: rgba(26, 127, 100, 0.14);
+    --vscode-list-activeSelectionForeground: #0b3d2e;
+    --vscode-list-dropBackground: rgba(26, 127, 100, 0.12);
+    --vscode-toolbar-hoverBackground: rgba(0, 0, 0, 0.08);
+    --vscode-scrollbarSlider-background: rgba(100, 100, 100, 0.4);
+    --vscode-scrollbarSlider-hoverBackground: rgba(100, 100, 100, 0.7);
+    --vscode-textLink-foreground: #006ab1;
+    --vscode-textCodeBlock-background: #f3f3f3;
+    --vscode-textBlockQuote-border: #d0d0d0;
+    --vscode-notifications-background: #ffffff;
+    --vscode-notifications-foreground: #3b3b3b;
+    --vscode-debugTokenExpression-name: #af00db;
+    --vscode-debugTokenExpression-string: #a31515;
+    --vscode-symbolIcon-functionForeground: #795e26;
+    --vscode-testing-iconPassed: #388a34;
+    --vscode-testing-iconFailed: #f14c4c;
+    --vscode-gitDecoration-addedResourceForeground: #587c0c;
+    --vscode-gitDecoration-deletedResourceForeground: #ad0707;
+
+    --pig-accent: #1a7f64;
+    --pig-accent-soft: rgba(26, 127, 100, 0.12);
+    --pig-success: #388a34;
+    --pig-error: #cd3131;
+  }
+
+  /* Syntax tokens that the shared chat styles hardcode for dark backgrounds. */
+  .hljs-number,
+  .hljs-symbol,
+  .hljs-bullet {
+    color: #098658;
+  }
+
+  .hljs-variable,
+  .hljs-params,
+  .hljs-property {
+    color: #001080;
+  }
+
+  .hljs-type,
+  .hljs-class .hljs-title,
+  .hljs-title.class_ {
+    color: #267f99;
+  }
+
+  .hljs-meta,
+  .hljs-doctag {
+    color: #0000ff;
+  }
+
+  .sessions-view.is-active {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+
+  .session-menu {
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+  }
+
+  .dialog-backdrop {
+    background: rgba(0, 0, 0, 0.28);
+  }
+
+  .dialog {
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.22);
+  }
+
+  .dialog-button.danger {
+    color: #ffffff;
+  }
+}
+
 html,
 body {
   height: 100%;
@@ -73,6 +175,7 @@ body {
 /* --------------------------------- Shell ---------------------------------- */
 
 .app-shell {
+  --sidebar-width: 252px;
   display: flex;
   height: 100vh;
   height: 100dvh;
@@ -98,8 +201,8 @@ body {
 /* ------------------------------- Sidebar ---------------------------------- */
 
 .sessions {
-  flex: 0 0 252px;
-  width: 252px;
+  flex: 0 0 var(--sidebar-width);
+  width: var(--sidebar-width);
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -110,9 +213,48 @@ body {
 }
 
 .app-shell.collapsed .sessions {
-  margin-left: -252px;
+  margin-left: calc(-1 * var(--sidebar-width));
   opacity: 0;
   pointer-events: none;
+}
+
+/* Drag handle between the conversation sidebar and the chat pane. It overlaps
+ * the sidebar border so the visible 1px edge doubles as the grab area. */
+.sessions-resizer {
+  flex: 0 0 5px;
+  width: 5px;
+  margin-left: -3px;
+  position: relative;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sessions-resizer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  transition: background 120ms ease;
+}
+
+.sessions-resizer:hover::after,
+.sessions-resizer.dragging::after {
+  background: var(--vscode-focusBorder, #0078d4);
+}
+
+.app-shell.collapsed .sessions-resizer {
+  display: none;
+}
+
+.app-shell.resizing {
+  cursor: col-resize;
+}
+
+.app-shell.resizing,
+.app-shell.resizing * {
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .sessions-head {
@@ -586,6 +728,23 @@ body {
   border-top: 1px solid var(--vscode-panel-border);
   color: var(--vscode-descriptionForeground);
   font-size: 10.5px;
+  cursor: pointer;
+}
+
+.sessions-foot:hover {
+  color: var(--vscode-foreground);
+  background: var(--vscode-list-hoverBackground);
+}
+
+#sessionsFootText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bulk-button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .sessions-dot {
@@ -639,6 +798,20 @@ body {
     bottom: 0;
     left: 0;
     box-shadow: 14px 0 36px rgba(0, 0, 0, 0.45);
+  }
+
+  .sessions-resizer {
+    display: none;
+  }
+
+  .app-shell.collapsed .sessions {
+    box-shadow: none;
+  }
+}
+
+@media (prefers-color-scheme: light) and (max-width: 760px) {
+  .sessions {
+    box-shadow: 14px 0 36px rgba(0, 0, 0, 0.18);
   }
 
   .app-shell.collapsed .sessions {

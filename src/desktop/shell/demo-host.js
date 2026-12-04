@@ -9,9 +9,17 @@
 (function () {
   "use strict";
 
+  // Electron provides window.pigDesktop and ./host.js takes over. This file
+  // only runs the browser-only demo (npm run app).
+  if (window.pigDesktop) return;
+
   const STORE_KEY = "pig-app-conversations-v1";
   const WEBVIEW_STATE_KEY = "pig-app-webview-state";
   const COLLAPSE_KEY = "pig-app-sidebar-collapsed";
+  const SIDEBAR_WIDTH_KEY = "pig-demo-sidebar-width";
+  const SIDEBAR_MIN_WIDTH = 180;
+  const SIDEBAR_MAX_WIDTH = 520;
+  const SIDEBAR_DEFAULT_WIDTH = 252;
   const CONTEXT_WINDOW = 200000;
   const MAX_ATTACHMENT = 512 * 1024;
   const HOUR = 3600 * 1000;
@@ -29,31 +37,38 @@
   ];
   const DEMO_FILES = [
     "package.json",
-    "esbuild.js",
     "tsconfig.json",
+    "tsconfig.desktop.json",
     "README.md",
-    "dev.ps1",
-    "src/extension.ts",
-    "src/chatController.ts",
-    "src/chatViewProvider.ts",
-    "src/protocol.ts",
-    "src/pigRpc.ts",
-    "src/sessions.ts",
-    "src/fileIcons.ts",
-    "webview/main.ts",
-    "webview/style.css",
-    "webview/markdown.ts",
-    "webview/diff.ts",
-    "app/index.html",
-    "app/app.css",
-    "app/host.js",
-    "app/serve.js",
+    "scripts/esbuild.js",
+    "scripts/build-desktop.js",
+    "scripts/build-desktop.ps1",
+    "scripts/build-vscode.ps1",
+    "scripts/serve-demo.js",
+    "src/extension/extension.ts",
+    "src/extension/chatViewProvider.ts",
+    "src/host/chatController.ts",
+    "src/host/protocol.ts",
+    "src/host/pigRpc.ts",
+    "src/host/sessions.ts",
+    "src/host/fileIcons.ts",
+    "src/webview/main.ts",
+    "src/webview/style.css",
+    "src/webview/markdown.ts",
+    "src/webview/diff.ts",
+    "src/desktop/main.ts",
+    "src/desktop/preload.ts",
+    "src/desktop/vscode-shim.ts",
+    "src/desktop/shell/index.html",
+    "src/desktop/shell/app.css",
+    "src/desktop/shell/host.js",
+    "src/desktop/shell/demo-host.js",
     "media/pig-icon.png",
     "media/pig.svg",
   ];
 
   const DEMO_ACTIVE = {
-    path: "src/chatController.ts",
+    path: "src/host/chatController.ts",
     languageId: "typescript",
     text: [
       "  private updateStatus(status: UiState[\"status\"], error?: string): void {",
@@ -114,9 +129,9 @@
     const rpcText = md(
       "PiG runs as a child process in **RPC mode**, and the two sides exchange JSON lines over stdio.",
       "",
-      "- `src/pigRpc.ts` spawns `pig --mode rpc`",
-      "- `src/chatController.ts` maps events to chat items",
-      "- `src/protocol.ts` is the only shared surface",
+      "- `src/host/pigRpc.ts` spawns `pig --mode rpc`",
+      "- `src/host/chatController.ts` maps events to chat items",
+      "- `src/host/protocol.ts` is the only shared surface",
       "",
       "```ts",
       "const child = spawn(executable, [\"--mode\", \"rpc\"]);",
@@ -132,7 +147,7 @@
       "- the thinking picker only enables when the model supports reasoning",
       "- both open upward so they never cover the input",
       "",
-      "The only file touched was `webview/main.ts`; the protocol stayed unchanged."
+      "The only file touched was `src/webview/main.ts`; the protocol stayed unchanged."
     );
     const attachText = md(
       "Attachments now work three ways:",
@@ -212,9 +227,9 @@
               id: "seed-tool-pickers",
               toolCallId: "call-demo-1",
               name: "edit",
-              args: { path: "webview/main.ts" },
+              args: { path: "src/webview/main.ts" },
               status: "ok",
-              output: "Updated webview/main.ts (+38 −12)",
+              output: "Updated src/webview/main.ts (+38 −12)",
               durationMs: 64,
             },
           ],
@@ -530,6 +545,13 @@
         openSessionMenu(conv.id, more);
       });
 
+      // Right-clicking anywhere on the row opens the same actions menu.
+      row.addEventListener("contextmenu", (event) => {
+        if (selecting) return;
+        event.preventDefault();
+        openSessionMenu(conv.id, more, { x: event.clientX, y: event.clientY });
+      });
+
       row.append(checkWrap, button, more);
       sessionList.appendChild(row);
     }
@@ -591,7 +613,7 @@
     if (sessionMenu) sessionMenu.textContent = "";
   }
 
-  function openSessionMenu(id, anchor) {
+  function openSessionMenu(id, anchor, position) {
     if (!sessionMenu) return;
     const conv = store.conversations.find((candidate) => candidate.id === id);
     if (!conv) return;
@@ -620,8 +642,10 @@
     const rect = anchor.getBoundingClientRect();
     const width = sessionMenu.offsetWidth || 150;
     const height = sessionMenu.offsetHeight || 110;
-    sessionMenu.style.left = `${Math.max(6, Math.min(rect.right - width, window.innerWidth - width - 6))}px`;
-    sessionMenu.style.top = `${Math.max(6, Math.min(rect.bottom + 3, window.innerHeight - height - 6))}px`;
+    const left = position ? position.x : rect.right - width;
+    const top = position ? position.y + 2 : rect.bottom + 3;
+    sessionMenu.style.left = `${Math.max(6, Math.min(left, window.innerWidth - width - 6))}px`;
+    sessionMenu.style.top = `${Math.max(6, Math.min(top, window.innerHeight - height - 6))}px`;
   }
 
   function promptRename(conv) {
@@ -827,6 +851,82 @@
       }
     });
     window.addEventListener("resize", closeSessionMenu);
+    wireSidebarResizer();
+  }
+
+  function clampSidebarWidth(value) {
+    return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(value)));
+  }
+
+  function applySidebarWidth(width) {
+    shell?.style.setProperty("--sidebar-width", `${clampSidebarWidth(width)}px`);
+  }
+
+  function readSidebarWidth() {
+    try {
+      const stored = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
+      return Number.isFinite(stored) && stored > 0 ? stored : SIDEBAR_DEFAULT_WIDTH;
+    } catch {
+      return SIDEBAR_DEFAULT_WIDTH;
+    }
+  }
+
+  function persistSidebarWidth(width) {
+    try {
+      localStorage.setItem(SIDEBAR_WIDTH_KEY, String(clampSidebarWidth(width)));
+    } catch {
+      // Ignore storage failures.
+    }
+  }
+
+  /** Drag the divider between the sidebar and chat pane to resize the sidebar. */
+  function wireSidebarResizer() {
+    const resizer = document.getElementById("sessionsResizer");
+    const sidebar = document.getElementById("sessions");
+    if (!resizer || !sidebar || !shell) return;
+
+    applySidebarWidth(readSidebarWidth());
+
+    let startX = 0;
+    let startWidth = 0;
+    let dragging = false;
+
+    const finish = () => {
+      if (!dragging) return;
+      dragging = false;
+      resizer.classList.remove("dragging");
+      shell.classList.remove("resizing");
+      persistSidebarWidth(sidebar.getBoundingClientRect().width);
+    };
+
+    resizer.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      dragging = true;
+      startX = event.clientX;
+      startWidth = sidebar.getBoundingClientRect().width;
+      resizer.classList.add("dragging");
+      shell.classList.add("resizing");
+      try {
+        resizer.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture is best-effort.
+      }
+    });
+
+    resizer.addEventListener("pointermove", (event) => {
+      if (!dragging) return;
+      applySidebarWidth(startWidth + (event.clientX - startX));
+    });
+
+    resizer.addEventListener("pointerup", () => finish());
+    resizer.addEventListener("pointercancel", finish);
+    resizer.addEventListener("lostpointercapture", finish);
+
+    resizer.addEventListener("dblclick", () => {
+      applySidebarWidth(SIDEBAR_DEFAULT_WIDTH);
+      persistSidebarWidth(SIDEBAR_DEFAULT_WIDTH);
+    });
   }
 
   function narrowWindow() {
@@ -1052,7 +1152,7 @@
         "I reviewed the working tree. Three things stand out:",
         "",
         "1. **Attachments can outlive their file** — `ChatContext.text` is captured at attach time, so an edited file is sent stale. Re-reading on send would be safer.",
-        "2. **The new sidebar is demo-only** — `app/host.js` keeps conversations in `localStorage`; there is no cap on stored items yet.",
+        "2. **The new sidebar is demo-only** — `src/desktop/shell/demo-host.js` keeps conversations in `localStorage`; there is no cap on stored items yet.",
         "3. **Streaming needs a cancel path** — Stop clears the timer, but a partially streamed assistant item should be finalized explicitly.",
         "",
         "```ts",
@@ -1090,22 +1190,22 @@
         "",
         "**PiG Agent** is a VS Code extension that wraps the PiG coding agent in a chat view.",
         "",
-        "- `src/extension.ts` — activation and commands",
-        "- `src/pigRpc.ts` — JSON-lines bridge to `pig --mode rpc`",
-        "- `src/chatController.ts` — session state, tools, requests",
-        "- `webview/main.ts` — the chat UI",
-        "- `app/` — this standalone browser demo",
+        "- `src/extension/extension.ts` — activation and commands",
+        "- `src/host/pigRpc.ts` — JSON-lines bridge to `pig --mode rpc`",
+        "- `src/host/chatController.ts` — session state, tools, requests",
+        "- `src/webview/main.ts` — the chat UI",
+        "- `src/desktop/` — the Electron app and this standalone browser demo",
         "",
-        "The extension host owns the process and the webview only knows `src/protocol.ts`, so the two sides stay decoupled."
+        "The extension host owns the process and the webview only knows `src/host/protocol.ts`, so the two sides stay decoupled."
       );
     }
     if (/rpc|process|bridge/i.test(prompt)) {
       return md(
         "PiG runs as a child process in **RPC mode**, and the two sides exchange JSON lines over stdio.",
         "",
-        "- `src/pigRpc.ts` spawns `pig --mode rpc`",
-        "- `src/chatController.ts` maps events to chat items",
-        "- `src/protocol.ts` is the only shared surface",
+        "- `src/host/pigRpc.ts` spawns `pig --mode rpc`",
+        "- `src/host/chatController.ts` maps events to chat items",
+        "- `src/host/protocol.ts` is the only shared surface",
         "",
         "```ts",
         "const child = spawn(executable, [\"--mode\", \"rpc\"]);",
@@ -1122,7 +1222,7 @@
       "Here's how I'd approach that:",
       "",
       "1. **Find the entry point** — start where the feature is wired up and follow the data.",
-      "2. **Trace the types** — the webview and extension host only share `src/protocol.ts`.",
+      "2. **Trace the types** — the webview and extension host only share `src/host/protocol.ts`.",
       "3. **Make the smallest change** — then verify with `npm run typecheck` and a quick manual pass.",
       "",
       "```ts",

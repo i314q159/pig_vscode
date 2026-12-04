@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' data: file:;"
+  />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="./picker.css" />
+  <title>PiG</title>
+</head>
+<body>
+  <div class="picker-shell">
+    <input id="filter" class="filter" type="text" autocomplete="off" spellcheck="false" placeholder="Select…" />
+    <div id="list" class="list" role="listbox"></div>
+    <p id="empty" class="empty hidden">No matches.</p>
+    <p class="hint">↑ ↓ to move · Enter to choose · Esc to cancel</p>
+  </div>
+  <script src="./picker.js"></script>
+</body>
+</html>

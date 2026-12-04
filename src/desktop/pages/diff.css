@@ -1,0 +1,131 @@
+:root {
+  color-scheme: dark;
+  --bg: #1f1f1f;
+  --head: #252526;
+  --border: #3c3c3c;
+  --fg: #cccccc;
+  --muted: #8b8b8b;
+  --add-bg: rgba(46, 160, 67, 0.18);
+  --add-fg: #73c991;
+  --del-bg: rgba(248, 81, 73, 0.18);
+  --del-fg: #f85149;
+  --gap: #262626;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #ffffff;
+    --head: #f8f8f8;
+    --border: #d4d4d4;
+    --fg: #3b3b3b;
+    --muted: #717171;
+    --add-bg: rgba(46, 160, 67, 0.14);
+    --add-fg: #22863a;
+    --del-bg: rgba(248, 81, 73, 0.14);
+    --del-fg: #b31d28;
+    --gap: #f3f3f3;
+  }
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: "Cascadia Code", Consolas, "SFMono-Regular", monospace;
+  font-size: 12px;
+}
+
+.diff-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--head);
+  border-bottom: 1px solid var(--border);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+}
+
+.diff-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-stats {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.diff-body {
+  flex: 1 1 auto;
+  overflow: auto;
+}
+
+.diff-table {
+  border-collapse: collapse;
+  min-width: 100%;
+}
+
+.line td {
+  padding: 1px 0;
+  vertical-align: top;
+}
+
+.line-number {
+  width: 1%;
+  min-width: 42px;
+  padding-right: 10px !important;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+}
+
+.line-sign {
+  width: 1%;
+  min-width: 14px;
+  text-align: center;
+  user-select: none;
+}
+
+.line-text {
+  padding-left: 6px !important;
+  white-space: pre;
+}
+
+.line.add {
+  background: var(--add-bg);
+}
+
+.line.add .line-sign,
+.line.add .line-text {
+  color: var(--add-fg);
+}
+
+.line.del {
+  background: var(--del-bg);
+}
+
+.line.del .line-sign,
+.line.del .line-text {
+  color: var(--del-fg);
+}
+
+.line.gap {
+  background: var(--gap);
+}
+
+.line.gap .line-text {
+  color: var(--muted);
+  font-style: italic;
+}

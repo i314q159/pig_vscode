@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /*
  * Zero-dependency static server for the standalone PiG chat demo.
- * Serves the repository root so /app/ can load ../build/vscode/chat.js and the icon.
+ * Serves the repository root so /desktop/ can load build/vscode/chat.js and the icon.
  *
  * Usage:
- *   node app/serve.js            # http://localhost:4173/app/
- *   PORT=8080 node app/serve.js
+ *   node scripts/serve-demo.js   # http://localhost:4173/desktop/
+ *   PORT=8080 node scripts/serve-demo.js
  */
 "use strict";
 
@@ -71,14 +71,19 @@ const server = http.createServer((req, res) => {
   }
 
   if (pathname === "/") {
-    res.writeHead(302, { Location: "/app/", "Cache-Control": "no-store" });
+    res.writeHead(302, { Location: "/desktop/", "Cache-Control": "no-store" });
     res.end();
     return;
   }
-  if (pathname === "/app") {
-    res.writeHead(301, { Location: "/app/", "Cache-Control": "no-store" });
+  if (pathname === "/desktop") {
+    res.writeHead(301, { Location: "/desktop/", "Cache-Control": "no-store" });
     res.end();
     return;
+  }
+  // The browser demo shell lives in src/desktop/shell; keep the friendly
+  // /desktop/ URL. Relative asset paths still clamp to /build/ and /media/.
+  if (pathname.startsWith("/desktop/")) {
+    pathname = `/src/desktop/shell/${pathname.slice("/desktop/".length)}`;
   }
   if (pathname.endsWith("/")) pathname += "index.html";
 
@@ -102,6 +107,6 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(port, () => {
-  console.log(`PiG web demo → http://localhost:${port}/app/`);
+  console.log(`PiG web demo → http://localhost:${port}/desktop/`);
   console.log("Press Ctrl+C to stop.");
 });

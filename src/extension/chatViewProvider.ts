@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
-import { ChatController } from "./chatController";
-import { fileIconThemeRoots } from "./fileIcons";
+import { ChatController } from "../host/chatController";
+import { fileIconThemeRoots } from "../host/fileIcons";
 
 export class ChatViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = "pig.chatView";

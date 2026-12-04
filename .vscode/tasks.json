@@ -3,8 +3,9 @@
   "tasks": [
     {
       "label": "Build (esbuild)",
+      "detail": "Build the extension, webview and desktop bundles",
       "type": "shell",
-      "command": "node esbuild.js",
+      "command": "node scripts/esbuild.js --desktop",
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": [],
       "presentation": {
@@ -12,6 +13,26 @@
         "panel": "dedicated",
         "showReuseMessage": false
       }
+    },
+    {
+      "label": "Build extension only (esbuild)",
+      "detail": "Build the VS Code extension and webview bundles",
+      "type": "shell",
+      "command": "node scripts/esbuild.js",
+      "group": "build",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "silent",
+        "panel": "dedicated",
+        "showReuseMessage": false
+      }
+    },
+    {
+      "label": "Typecheck",
+      "type": "npm",
+      "script": "typecheck",
+      "group": "build",
+      "problemMatcher": []
     },
     {
       "type": "npm",
@@ -26,7 +47,8 @@
       "group": "build",
       "isBackground": true,
       "problemMatcher": [],
-      "label": "npm: watch"
+      "label": "npm: watch",
+      "detail": "Watch extension, webview, desktop and desktop static assets"
     }
   ]
 }

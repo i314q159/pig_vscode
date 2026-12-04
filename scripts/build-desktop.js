@@ -3,9 +3,9 @@
  * available, the all-users Windows installer.
  *
  * Usage:
- *   node desktop/build.js                  # app + installer if ISCC is found
- *   node desktop/build.js --no-installer   # app only
- *   node desktop/build.js --require-installer
+ *   node scripts/build-desktop.js                  # app + installer if ISCC is found
+ *   node scripts/build-desktop.js --no-installer   # app only
+ *   node scripts/build-desktop.js --require-installer
  */
 "use strict";
 
@@ -13,8 +13,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 
-const desktopDir = __dirname;
-const rootDir = path.join(desktopDir, "..");
+const rootDir = path.join(__dirname, "..");
 // All desktop artifacts live under build/desktop/, beside build/vscode/.
 const outRoot = path.join(rootDir, "build", "desktop");
 const stageDir = path.join(outRoot, "stage");
@@ -44,19 +43,44 @@ function writeFile(to, content) {
 }
 
 function buildWebBundle() {
-  console.log("==> Building webview bundle");
-  run(process.execPath, [path.join(rootDir, "esbuild.js"), "--production"]);
+  console.log("==> Building extension, webview and desktop bundles");
+  run(process.execPath, [path.join(__dirname, "esbuild.js"), "--desktop", "--production"]);
 }
 
 function prepareStage() {
   console.log("==> Staging desktop app");
   fs.rmSync(stageDir, { recursive: true, force: true });
 
-  copyFile(path.join(desktopDir, "main.js"), path.join(stageDir, "main.js"));
+  // Mirror the repo layout so dev (build/desktop/main.js in the repo) and the
+  // packaged asar resolve build/desktop/, build/vscode/ and media/ the same way.
+  // Source maps are dev-only and never belong in the packaged app.
+  const desktopBundles = [
+    "main.js",
+    "preload.js",
+    "picker.html",
+    "picker.css",
+    "picker.js",
+    "settings.html",
+    "settings.css",
+    "settings.js",
+    "diff.html",
+    "diff.css",
+    "diff.js",
+  ];
+  for (const file of desktopBundles) {
+    const from = path.join(rootDir, "build", "desktop", file);
+    if (fs.existsSync(from)) {
+      copyFile(from, path.join(stageDir, "build", "desktop", file));
+    }
+  }
 
-  // The standalone page expects app/, build/vscode/ and media/ to sit side by side.
-  for (const file of ["index.html", "app.css", "host.js"]) {
-    copyFile(path.join(rootDir, "app", file), path.join(stageDir, "app", file));
+  // The main window loads build/desktop/shell/, with build/vscode/ and media/
+  // three levels up from it in the staged app.
+  for (const file of ["index.html", "app.css", "host.js", "demo-host.js"]) {
+    copyFile(
+      path.join(rootDir, "build", "desktop", "shell", file),
+      path.join(stageDir, "build", "desktop", "shell", file)
+    );
   }
   for (const file of ["chat.js", "chat.css"]) {
     copyFile(path.join(rootDir, "build", "vscode", file), path.join(stageDir, "build", "vscode", file));
@@ -75,7 +99,7 @@ function prepareStage() {
         description: "PiG coding agent desktop app",
         author: "PiG",
         license: pkg.license || "MIT",
-        main: "main.js",
+        main: "build/desktop/main.js",
       },
       null,
       2
@@ -148,6 +172,8 @@ function findIscc() {
     process.env["ProgramFiles(x86)"],
     "C:\\Program Files",
     "C:\\Program Files (x86)",
+    // Inno Setup installs per-user here when it is not run elevated.
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Programs") : undefined,
   ];
   for (const root of roots) {
     if (!root) continue;
@@ -179,15 +205,28 @@ function buildInstaller(icoPath, appDir) {
 
   fs.mkdirSync(outRoot, { recursive: true });
   console.log("==> Building Inno Setup installer");
-  run(iscc, [
+
+  const args = [
     `/DAppVersion=${pkg.version}`,
     `/DSourceDir=${appDir}`,
     `/DOutputDir=${outRoot}`,
     `/DSetupIcon=${icoPath}`,
-    path.join(desktopDir, "installer.iss"),
-  ]);
+  ];
 
-  return path.join(outRoot, `PiG-Setup-${pkg.version}.exe`);
+  // ChineseSimplified.isl is an optional third-party translation, not part of
+  // Inno Setup 6. Only add it when it is actually installed so ISCC does not
+  // fail on a stock CI install.
+  const chineseIsl = path.join(path.dirname(iscc), "Languages", "ChineseSimplified.isl");
+  if (fs.existsSync(chineseIsl)) args.push("/DHasChineseIsl=1");
+
+  args.push(path.join(__dirname, "installer.iss"));
+  run(iscc, args);
+
+  const installer = path.join(outRoot, `PiG-Setup-${pkg.version}.exe`);
+  if (!fs.existsSync(installer)) {
+    throw new Error(`Inno Setup did not produce the expected installer: ${installer}`);
+  }
+  return installer;
 }
 
 async function main() {

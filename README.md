@@ -17,7 +17,7 @@ This extension communicates with PiG over the JSON Lines protocol of `pig --mode
 ## Usage
 
 1. Make sure `pig` is installed and on your `PATH` (or set `pig.executablePath`).
-2. Install the extension (`pig-agent-0.1.0.vsix`), or press `F5` in this directory to launch the Extension Development Host.
+2. Install the extension (`pig-agent-0.2.0.vsix`), or press `F5` in this directory to launch the Extension Development Host.
 3. Click the PiG icon in the activity bar, or press `Ctrl+Esc`.
 4. Type a question; `Enter` sends and `Shift+Enter` inserts a newline. Type `@` to select a file and `/` to see commands.
 
@@ -50,32 +50,40 @@ This extension communicates with PiG over the JSON Lines protocol of `pig --mode
 
 ```bash
 npm install
-npm run compile      # Build build/vscode/extension.js and build/vscode/chat.*
-npm run watch        # Watch and rebuild
+npm run build        # Build build/vscode/* and build/desktop/*
+npm run compile      # Build only the extension and webview bundles
+npm run watch        # Rebuild all products on change (incl. desktop assets)
+npm run typecheck    # Typecheck extension and desktop sources
 npm run package      # Package the .vsix
 ```
 
-Pressing `F5` launches the Extension Development Host (`.vscode/launch.json`).
+Pressing `F5` launches the Extension Development Host (`.vscode/launch.json`);
+its default build task compiles every product. Pushes and pull requests run the
+same typecheck and build automatically in `.github/workflows/build.yml`.
 
 ### Desktop app
 
-The standalone chat page is also packaged as an Electron desktop app:
+The standalone chat page is also packaged as an Electron desktop app. All source
+lives under `src/` (`src/extension/`, `src/host/`, `src/webview/`,
+`src/desktop/`), and build tooling lives under `scripts/`:
 
 ```bash
 npm run desktop        # Build and launch the desktop app
 npm run desktop:build  # Build the app and, with Inno Setup 6 installed, the installer
+npm run app            # Browser demo → http://localhost:4173/desktop/
 ```
 
 Every generated artifact lives under `build/`, grouped by product:
 `build/vscode/` holds the extension bundle, the webview bundle and the VSIX;
 `build/desktop/` holds the Electron app and the installer.
 
-`desktop/build.js` builds the webview bundle, stages `desktop/main.js` with
-`app/`, `build/vscode/` and `media/`, packages it with Electron into
-`build/desktop/app/PiG-win32-x64/`, and then runs Inno Setup (`iscc`) to produce
-`build/desktop/PiG-Setup-<version>.exe`. Pass `--no-installer` to skip the
-installer. The installer requires administrator rights and installs for all
-users under Program Files.
+`scripts/build-desktop.js` builds the extension, webview and desktop bundles,
+stages the desktop entry with `build/desktop/shell/`, `build/vscode/` and
+`media/`, packages it with Electron into `build/desktop/app/PiG-win32-x64/`,
+and then runs Inno Setup (`iscc`) to produce
+`build/desktop/PiG-Setup-<version>.exe`. Pass
+`--no-installer` to skip the installer. The installer requires administrator
+rights and installs for all users under Program Files.
 
 ## Notes and limitations
 

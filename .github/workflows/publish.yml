@@ -26,6 +26,9 @@ jobs:
 
       - run: npm ci --prefer-offline --no-audit --no-fund
 
+      - name: Typecheck extension sources
+        run: npx tsc --noEmit
+
       # vsce publish runs vscode:prepublish, which builds with esbuild --production.
       # Runtime dependencies are bundled into build/, so --no-dependencies
       # skips vsce's slow npm/yarn dependency walk.

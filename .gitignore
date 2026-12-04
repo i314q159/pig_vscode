@@ -1,6 +1,7 @@
 node_modules/
 build/
 out/
+dist/
 *.vsix
 *.log
 .DS_Store

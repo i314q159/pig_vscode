@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { ChatController } from "./chatController";
+import { ChatController } from "../host/chatController";
 import { ChatViewProvider } from "./chatViewProvider";
 
 let controller: ChatController | undefined;

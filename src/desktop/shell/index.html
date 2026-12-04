@@ -1,10 +1,14 @@
-<!-- Standalone browser version of the PiG chat UI. Keep in sync with src/chatViewProvider.ts. -->
+<!-- Standalone desktop/browser page for the PiG chat UI. Keep in sync with src/extension/chatViewProvider.ts. -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' data: blob: file:; font-src 'self' data: file:; connect-src 'none'; base-uri 'none';"
+  />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="stylesheet" href="../build/vscode/chat.css" />
+  <link rel="stylesheet" href="../../../build/vscode/chat.css" />
   <link rel="stylesheet" href="./app.css" />
   <title>PiG</title>
 </head>
@@ -12,7 +16,7 @@
   <div class="app-shell" id="appShell">
     <aside class="sessions" id="sessions" aria-label="Conversations">
       <div class="sessions-head">
-        <img class="sessions-logo" src="../media/pig-icon.png" alt="" aria-hidden="true" />
+        <img class="sessions-logo" src="../../../media/pig-icon.png" alt="" aria-hidden="true" />
         <span class="sessions-title">PiG</span>
         <button type="button" class="sessions-icon" id="sessionsSelect" title="Select conversations" aria-label="Select conversations">
           <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M5.5 2.75a2.25 2.25 0 1 0 0 4.5 2.25 2.25 0 0 0 0-4.5Zm-1 2.25a1 1 0 1 1 2 0 1 1 0 0 1-2 0Zm-1 4.5a2.25 2.25 0 1 0 0 4.5 2.25 2.25 0 0 0 0-4.5Zm-1 2.25a1 1 0 1 1 2 0 1 1 0 0 1-2 0Zm4.5-7.25h6a.75.75 0 0 1 0 1.5h-6a.75.75 0 0 1 0-1.5Zm0 4.5h6a.75.75 0 0 1 0 1.5h-6a.75.75 0 0 1 0-1.5Z"/></svg>
@@ -49,13 +53,22 @@
       </div>
     </aside>
 
+    <div
+      class="sessions-resizer"
+      id="sessionsResizer"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize sidebar"
+      title="Drag to resize · double-click to reset"
+    ></div>
+
     <div class="chat-pane">
-      <div id="app" data-logo="../media/pig-icon.png">
+      <div id="app" data-logo="../../../media/pig-icon.png">
         <header class="topbar">
           <button class="icon-button sessions-open" id="sessionsOpen" title="Show conversations (Ctrl+B)" aria-label="Show conversations">
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M2.75 3.5h10.5a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5Zm0 3.75h10.5a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5Zm0 3.75h10.5a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5Z"/></svg>
           </button>
-          <img class="brand-logo" src="../media/pig-icon.png" alt="" aria-hidden="true" />
+          <img class="brand-logo" src="../../../media/pig-icon.png" alt="" aria-hidden="true" />
           <div class="brand">
             <span class="brand-name">PiG</span>
             <span class="session-name" id="sessionName"></span>
@@ -75,7 +88,7 @@
 
         <main id="messages" class="messages" role="log" aria-live="polite">
           <div id="empty" class="empty">
-            <img class="empty-logo" src="../media/pig-icon.png" alt="PiG" />
+            <img class="empty-logo" src="../../../media/pig-icon.png" alt="PiG" />
             <h1>What can I help you with?</h1>
             <p class="empty-sub">PiG can read code, edit files, run commands, and walk you through its thinking.</p>
             <div class="suggestions">
@@ -94,6 +107,7 @@
         </button>
 
         <footer class="composer" id="composer">
+          <div id="images" class="images hidden"></div>
           <div id="contexts" class="contexts"></div>
           <div id="menu" class="menu hidden" role="listbox"></div>
           <div class="input-shell">
@@ -162,6 +176,7 @@
   </div>
 
   <script src="./host.js"></script>
-  <script src="../build/vscode/chat.js"></script>
+  <script src="./demo-host.js"></script>
+  <script src="../../../build/vscode/chat.js"></script>
 </body>
 </html>

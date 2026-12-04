@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' data: file:;"
+  />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="./settings.css" />
+  <title>PiG Settings</title>
+</head>
+<body>
+  <main class="settings-shell">
+    <header class="settings-head">
+      <h1>PiG settings</h1>
+      <p class="workspace" id="workspace"></p>
+    </header>
+
+    <section class="group">
+      <label class="field">
+        <span class="field-label">PiG executable</span>
+        <span class="field-row">
+          <input id="executablePath" type="text" spellcheck="false" placeholder="pig" />
+          <button type="button" class="button" id="browseExecutable">Browse…</button>
+        </span>
+        <span class="field-help">Path or command name. Falls back to common install folders when set to <code>pig</code>.</span>
+      </label>
+
+      <label class="field">
+        <span class="field-label">Agent directory</span>
+        <span class="field-row">
+          <input id="agentDir" type="text" spellcheck="false" placeholder="(default ~/.pig/agent)" />
+          <button type="button" class="button" id="browseAgentDir">Browse…</button>
+        </span>
+        <span class="field-help">Passed as <code>--agent-dir</code>. Leave empty to use PiG's default.</span>
+      </label>
+
+      <label class="field">
+        <span class="field-label">Extra arguments</span>
+        <textarea id="extraArgs" rows="3" spellcheck="false" placeholder="One argument per line"></textarea>
+        <span class="field-help">Added before <code>--mode rpc</code> (for example <code>--provider</code> or <code>--no-session</code>).</span>
+      </label>
+
+      <div class="grid">
+        <label class="field">
+          <span class="field-label">Default model</span>
+          <input id="model" type="text" spellcheck="false" placeholder="provider/model-id" />
+        </label>
+        <label class="field">
+          <span class="field-label">Thinking level</span>
+          <select id="thinkingLevel"></select>
+        </label>
+      </div>
+
+      <label class="field">
+        <span class="field-label">Project trust</span>
+        <select id="projectTrust">
+          <option value="ask">Ask when a workspace has .pig configuration</option>
+          <option value="always">Always trust project configuration</option>
+          <option value="never">Never load project configuration</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="group" aria-labelledby="installsTitle">
+      <div class="section-head">
+        <div class="section-head-text">
+          <h2 class="section-title" id="installsTitle">PiG installs</h2>
+          <p class="field-help">Detected PiG executables on this computer. The active one is used when PiG starts.</p>
+        </div>
+        <button type="button" class="button" id="refreshInstalls">Refresh</button>
+      </div>
+      <ul class="install-list" id="installList" aria-live="polite">
+        <li class="install-empty">Scanning for PiG installs…</li>
+      </ul>
+      <p class="field-help" id="installNote"></p>
+    </section>
+
+    <section class="group">
+      <label class="check">
+        <input id="showThinking" type="checkbox" />
+        <span>Show the model's thinking blocks</span>
+      </label>
+      <label class="check">
+        <input id="autoScroll" type="checkbox" />
+        <span>Auto-scroll while PiG replies</span>
+      </label>
+      <label class="check">
+        <input id="autoAddSelection" type="checkbox" />
+        <span>Add editor selections automatically (desktop has no editor)</span>
+      </label>
+    </section>
+
+    <footer class="settings-foot">
+      <span id="status" class="status"></span>
+      <span class="spacer"></span>
+      <button type="button" class="button ghost" id="close">Close</button>
+      <button type="button" class="button" id="restart">Restart PiG</button>
+      <button type="button" class="button primary" id="save">Save</button>
+    </footer>
+  </main>
+  <script src="./settings.js"></script>
+</body>
+</html>

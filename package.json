@@ -2,7 +2,7 @@
   "name": "pig-agent",
   "displayName": "PiG Agent",
   "description": "Use the PiG coding agent inside VS Code, with a Claude-Code-like chat experience.",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "publisher": "i314q159",
   "license": "MIT",
   "repository": {
@@ -226,15 +226,19 @@
     }
   },
   "scripts": {
-    "compile": "node esbuild.js",
-    "watch": "node esbuild.js --watch",
-    "typecheck": "tsc --noEmit",
-    "vscode:prepublish": "node esbuild.js --production",
-    "package": "npx --yes @vscode/vsce package --out build/vscode",
-    "app": "node esbuild.js && node app/serve.js",
-    "app:serve": "node app/serve.js",
-    "desktop": "node esbuild.js && electron desktop/main.js",
-    "desktop:build": "node desktop/build.js"
+    "build": "node scripts/esbuild.js --desktop",
+    "compile": "node scripts/esbuild.js",
+    "watch": "node scripts/esbuild.js --watch --desktop",
+    "watch:vscode": "node scripts/esbuild.js --watch",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.desktop.json --noEmit",
+    "vscode:prepublish": "node scripts/esbuild.js --production",
+    "package": "node -e \"require('fs').mkdirSync('build/vscode',{recursive:true})\" && npx --yes @vscode/vsce package --out build/vscode",
+    "app": "node scripts/esbuild.js && node scripts/serve-demo.js",
+    "app:serve": "node scripts/serve-demo.js",
+    "compile:desktop": "node scripts/esbuild.js --desktop",
+    "desktop": "node scripts/esbuild.js --desktop && electron build/desktop/main.js",
+    "desktop:watch": "node scripts/esbuild.js --desktop --watch",
+    "desktop:build": "node scripts/build-desktop.js"
   },
   "dependencies": {
     "dompurify": "^3.2.4",

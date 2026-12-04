@@ -26,11 +26,43 @@ jobs:
 
       - run: npm ci --prefer-offline --no-audit --no-fund
 
-      - name: Build extension and webview bundles
-        run: npm run compile
+      - name: Typecheck extension and desktop sources
+        run: npm run typecheck
 
+      # vsce package runs vscode:prepublish (esbuild --production).
       - name: Package VSIX
         run: npx --yes @vscode/vsce package --no-dependencies --out build/vscode
+
+      # The Marketplace artifact must contain only the compiled extension.
+      - name: Verify VSIX contents
+        shell: pwsh
+        run: |
+          $vsix = Get-ChildItem build/vscode -Filter *.vsix | Select-Object -First 1
+          if (-not $vsix) { throw "No .vsix was produced in build/vscode" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($vsix.FullName)
+          try {
+            $entries = $zip.Entries.FullName
+            $required = @(
+              "extension/package.json",
+              "extension/build/vscode/extension.js",
+              "extension/build/vscode/chat.js",
+              "extension/build/vscode/chat.css"
+            )
+            foreach ($want in $required) {
+              if ($entries -notcontains $want) { throw "VSIX is missing $want" }
+            }
+            $forbidden = $entries | Where-Object {
+              $_ -match "(^|/)(src|scripts|docs|node_modules)/" -or
+              $_ -match "^extension/build/desktop/" -or
+              $_ -match "(^|/)todo\.md$" -or
+              $_ -match "\.map$"
+            }
+            if ($forbidden) { throw ("VSIX contains files that must not ship:`n" + ($forbidden -join "`n")) }
+            Write-Host ("VSIX OK ({0} entries): {1}" -f $entries.Count, $vsix.Name)
+          } finally {
+            $zip.Dispose()
+          }
 
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y

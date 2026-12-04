@@ -1,5 +1,5 @@
 ; Inno Setup script for the PiG desktop app.
-; Built by desktop/build.js, which passes AppVersion, SourceDir, OutputDir and
+; Built by scripts/build-desktop.js, which passes AppVersion, SourceDir, OutputDir and
 ; SetupIcon as /D defines. Installs for all users (Program Files + admin).
 
 #ifndef AppVersion
@@ -10,6 +10,12 @@
 #endif
 #ifndef OutputDir
   #define OutputDir "..\build\desktop"
+#endif
+; ChineseSimplified.isl is a third-party translation and is not guaranteed to be
+; present in a stock Inno Setup 6 install. build-desktop.js sets HasChineseIsl only
+; when the file exists, so a CI install (choco install innosetup) compiles with English.
+#ifndef HasChineseIsl
+  #define HasChineseIsl 0
 #endif
 
 [Setup]
@@ -42,7 +48,9 @@ CloseApplications=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+#if HasChineseIsl
 Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+#endif
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
