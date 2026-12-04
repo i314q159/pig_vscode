@@ -215,7 +215,10 @@ export type HostMessage =
   | { t: "insertText"; text: string }
   | { t: "focusComposer" }
   | { t: "mention.results"; query: string; items: FileMentionItem[]; fonts?: FileIconFont[] }
-  | { t: "context.add"; context: ChatContext }
+  | { t: "context.add"; context: ChatContext; icon?: FileIconInfo; fonts?: FileIconFont[] }
+  | { t: "context.removeAuto"; previous: string | null }
+  | { t: "contexts.clear" }
+  | { t: "fileIcons.fonts"; fonts: FileIconFont[] }
   | { t: "image.add"; image: ChatImage }
   | { t: "sessions"; sessions: SessionInfo[]; current?: string }
   | { t: "scrollToBottom" };
@@ -224,6 +227,14 @@ export type WebviewMessage =
   | { t: "ready" }
   | {
       t: "send";
+      text: string;
+      contexts?: ChatContext[];
+      images?: ChatImage[];
+    }
+  | { t: "clearQueue" }
+  | { t: "takeBackQueue" }
+  | {
+      t: "sendNow";
       text: string;
       contexts?: ChatContext[];
       images?: ChatImage[];

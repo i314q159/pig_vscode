@@ -152,7 +152,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       <div class="composer-bar">
         <div class="status-line">
           <span id="status" class="status"></span>
-          <span id="queue" class="queue hidden"></span>
+          <button type="button" id="queue" class="queue hidden" title="Clear queued messages"></button>
         </div>
         <span id="usage" class="usage"></span>
       </div>

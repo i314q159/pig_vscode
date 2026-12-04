@@ -29,3 +29,11 @@
   - 修复：流式中的文本块先按纯文本渲染，块结束后再做语法高亮。
 - [x] 停止任务的 `Esc` 只有输入框聚焦时才生效，与 README 描述不一致。
   - 修复：增加全局 `Esc` 停止（会话面板/菜单/下拉框优先处理自己的 `Esc`）。
+- [x] 运行期间发送的消息只能作为 follow-up 排队，不能插队（steer），队列满了也没有清空入口。
+  - 修复：输入框增加 Follow-up / Steer 模式切换；运行期间发送分别走 RPC `follow_up` / `steer`，并支持点击队列提示清空（`clear_queue`），排队的附件 chip 会标记 queued 且一并清空。
+- [x] 同一个文件可以同时挂「整个文件」和「选中片段」两个 chip，内容重复发送给模型。
+  - 修复：`addContext` 按路径互斥，同一路径的 `file` / `selection` chip 只保留一个；新增其中一种会替换另一种（按 follow-up / steer 槽位分别判断）。
+- [x] 运行期间的排队/插队只有 Follow-up / Steer 两个模式开关，没有「立即发送」，Esc 停掉当前 run 后队列也不会立刻生效；Steer 的提示还写成 “interrupt the current run”（实际是下个工具边界才注入）。
+  - 修复：对齐 Claude Code 的队列模型——`Ctrl+Enter` 新增 `sendNow`（先 `clear_queue` 取回排队文本再 `abort`，然后作为一条新 prompt 立即发送，不丢消息也不重复）；空输入框按 `↑` 走 `takeBackQueue` 把排队文本取回输入框编辑；运行中 Enter 仍然只排队；修正 Steer / Follow-up 的提示文案。
+- [x] Follow-up / Steer 两个模式开关不符合 Claude Code 的单队列模型，用户要先想清楚选哪个模式。
+  - 修复：删除模式开关和 `sendMode` 全部插件（`ChatContext.sendMode`、`context.add`/`contexts.clear` 的 `mode`、`.mode-button`、`.context-chip.queued`）；运行期间发送统一走 RPC `steer`（下个工具边界或在 turn 落定时投递），需要立刻插队就用 `Ctrl+Enter`。

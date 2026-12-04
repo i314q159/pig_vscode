@@ -164,6 +164,8 @@ export class ChatController {
   private extensionStatus = new Map<string, string>();
   private viewVisible = false;
   private autoSelectionTimer?: NodeJS.Timeout;
+  private autoFileKey?: string;
+  private autoSelectionKey?: string;
 
   private editSnapshots = new Map<string, EditSnapshot>();
 
@@ -231,13 +233,16 @@ export class ChatController {
       vscode.workspace.onDidRenameFiles(() => {
         this.fileList = undefined;
       }),
-      vscode.window.onDidChangeTextEditorSelection((event) => this.handleEditorSelection(event))
+      vscode.window.onDidChangeTextEditorSelection((event) => this.handleEditorSelection(event)),
+      vscode.window.onDidChangeActiveTextEditor(() => this.handleActiveEditorChange())
     );
   }
 
   async dispose(): Promise<void> {
     this.disposing = true;
     if (this.autoSelectionTimer) clearTimeout(this.autoSelectionTimer);
+    this.autoFileKey = undefined;
+    this.autoSelectionKey = undefined;
     for (const listener of this.disposeListeners) listener.dispose();
     await this.client.stop();
     this.statusBar.dispose();
@@ -261,6 +266,8 @@ export class ChatController {
     this.webviewReady = false;
     this.fileIcons = undefined;
     this.viewVisible = false;
+    this.autoFileKey = undefined;
+    this.autoSelectionKey = undefined;
     if (this.autoSelectionTimer) {
       clearTimeout(this.autoSelectionTimer);
       this.autoSelectionTimer = undefined;
@@ -269,9 +276,15 @@ export class ChatController {
 
   setViewVisible(visible: boolean): void {
     this.viewVisible = visible;
-    if (!visible && this.autoSelectionTimer) {
-      clearTimeout(this.autoSelectionTimer);
-      this.autoSelectionTimer = undefined;
+    if (visible) {
+      this.handleActiveEditorChange();
+      const editor = vscode.window.activeTextEditor;
+      if (editor && !editor.selection.isEmpty) this.handleEditorSelection({ textEditor: editor } as vscode.TextEditorSelectionChangeEvent);
+    } else {
+      if (this.autoSelectionTimer) {
+        clearTimeout(this.autoSelectionTimer);
+        this.autoSelectionTimer = undefined;
+      }
     }
   }
 
@@ -290,9 +303,18 @@ export class ChatController {
     else this.pendingForReady.push(message);
   }
 
+  private contextMessage(context: ChatContext): HostMessage {
+    const icons = this.ensureFileIconTheme();
+    const icon = icons?.iconFor(context.path);
+    const fonts = icons?.fontInfos();
+    return { t: "context.add", context, icon, fonts: fonts?.length ? fonts : undefined };
+  }
+
   private onWebviewReady(): void {
     this.webviewReady = true;
     this.post({ t: "snapshot", state: this.snapshotState(), items: this.items });
+    const fonts = this.ensureFileIconTheme()?.fontInfos();
+    if (fonts?.length) this.post({ t: "fileIcons.fonts", fonts });
     for (const message of this.pendingForReady.splice(0)) {
       this.post(message);
     }
@@ -336,7 +358,7 @@ export class ChatController {
     }
     await this.reveal();
     const context = this.selectionContext(editor);
-    if (context) this.postWhenReady({ t: "context.add", context });
+    if (context) this.postWhenReady(this.contextMessage(context));
     this.postWhenReady({ t: "focusComposer" });
   }
 
@@ -588,6 +610,33 @@ export class ChatController {
     return false;
   }
 
+  private postAutoContext(context: ChatContext | undefined): void {
+    if (!context || !this.viewVisible) return;
+    const key = `${context.kind}|${context.path}|${context.startLine ?? ""}|${context.endLine ?? ""}`;
+    const isFile = context.kind === "file";
+    const current = isFile ? this.autoFileKey : this.autoSelectionKey;
+    if (current === key) return;
+    if (isFile) this.autoFileKey = key;
+    else this.autoSelectionKey = key;
+    this.post({ t: "context.removeAuto", previous: current ?? null });
+    this.post(this.contextMessage({ ...context, auto: true }));
+  }
+
+  private fileContext(editor: vscode.TextEditor): ChatContext | undefined {
+    if (editor.document.uri.scheme !== "file") return undefined;
+    return {
+      kind: "file",
+      path: vscode.workspace.asRelativePath(editor.document.uri, false),
+      languageId: editor.document.languageId,
+    };
+  }
+
+  private handleActiveEditorChange(): void {
+    if (!this.viewVisible || !this.webview) return;
+    const editor = vscode.window.activeTextEditor;
+    this.postAutoContext(editor ? this.fileContext(editor) : undefined);
+  }
+
   private selectionContext(editor: vscode.TextEditor): ChatContext | undefined {
     const document = editor.document;
     const selection = editor.selection;
@@ -606,9 +655,8 @@ export class ChatController {
 
   private handleEditorSelection(event: vscode.TextEditorSelectionChangeEvent): void {
     if (!this.viewVisible || !this.webview) return;
-    if (event.kind !== vscode.TextEditorSelectionChangeKind.Mouse) return;
     if (!vscode.workspace.getConfiguration("pig").get<boolean>("autoAddSelection", true)) return;
-    const selection = event.selections[0];
+    const selection = event.selections?.[0];
     if (!selection || selection.isEmpty) return;
     if (event.textEditor.document.uri.scheme !== "file") return;
     if (this.autoSelectionTimer) clearTimeout(this.autoSelectionTimer);
@@ -621,9 +669,7 @@ export class ChatController {
       } catch {
         return;
       }
-      if (!context) return;
-      context.auto = true;
-      this.postWhenReady({ t: "context.add", context });
+      this.postAutoContext(context);
     }, 250);
   }
 
@@ -634,6 +680,15 @@ export class ChatController {
         return;
       case "send":
         await this.sendPrompt(message.text, message.contexts || [], message.images || []);
+        return;
+      case "clearQueue":
+        await this.clearQueue();
+        return;
+      case "takeBackQueue":
+        await this.takeBackQueue();
+        return;
+      case "sendNow":
+        await this.sendNow(message.text, message.contexts || [], message.images || []);
         return;
       case "stop":
         await this.abort();
@@ -732,7 +787,11 @@ export class ChatController {
     }
   }
 
-  async sendPrompt(text: string, contexts: ChatContext[] = [], images: ChatImage[] = []): Promise<void> {
+  async sendPrompt(
+    text: string,
+    contexts: ChatContext[] = [],
+    images: ChatImage[] = []
+  ): Promise<void> {
     const original = text.trim();
     const attachedImages: ChatImage[] = [];
     let imageBudget = 9 * 1024 * 1024;
@@ -793,10 +852,15 @@ export class ChatController {
         mimeType: image.mimeType,
       }));
     }
-    if (streaming) payload.streamingBehavior = "followUp";
+    // One queue, like Claude Code: a message sent during a run is queued and
+    // delivered at the next boundary PiG reaches (after the current tool batch,
+    // or when the turn settles). Ctrl+Enter is the explicit "send now" escape.
+    if (streaming) payload.streamingBehavior = "steer";
 
     try {
-      const data = await this.client.request("prompt", payload, 120_000);
+      const data = streaming
+        ? await this.client.request("steer", payload, 120_000)
+        : await this.client.request("prompt", payload, 120_000);
       if (data?.disposition === "handled") {
         this.pushNote("info", "This message was handled by a PiG extension command.");
       }
@@ -809,6 +873,84 @@ export class ChatController {
       this.pushNote("error", `Failed to send: ${messageText}`);
       this.updateStatus(this.client.running ? "idle" : "error", messageText);
     }
+  }
+
+  private async clearQueue(): Promise<void> {
+    if (!this.client.running) return;
+    try {
+      await this.client.request("clear_queue", {}, 15_000);
+    } catch (error) {
+      this.output.appendLine(`[clear_queue] ${String(error)}`);
+    }
+  }
+
+  /**
+   * Take the queued messages out of PiG and return their text. Clearing before
+   * interrupting guarantees a queued message is never both recovered here and
+   * auto-sent by PiG after the turn settles.
+   */
+  private async takeQueuedTexts(): Promise<string[]> {
+    if (!this.client.running) return [];
+    let data: any;
+    try {
+      data = await this.client.request("clear_queue", {}, 15_000);
+    } catch (error) {
+      this.output.appendLine(`[clear_queue] ${String(error)}`);
+      return [];
+    }
+    const steering: unknown[] = Array.isArray(data?.steering) ? data.steering : [];
+    const followUp: unknown[] = Array.isArray(data?.followUp) ? data.followUp : [];
+    this.updateState({ queue: { steering: [], followUp: [] } });
+    return [...steering, ...followUp].filter(
+      (entry): entry is string => typeof entry === "string" && entry.trim().length > 0
+    );
+  }
+
+  private unflagQueued(): void {
+    for (const item of this.items) {
+      if (item.kind === "user" && item.queued) {
+        item.queued = false;
+        this.post({ t: "item.update", item });
+      }
+    }
+  }
+
+  /**
+   * Claude-Code-style "send now": the queued messages and the draft go out
+   * immediately, which means interrupting the turn that is currently running.
+   */
+  async sendNow(
+    text: string,
+    contexts: ChatContext[] = [],
+    images: ChatImage[] = []
+  ): Promise<void> {
+    if (this.state.status !== "streaming") {
+      await this.sendPrompt(text, contexts, images);
+      return;
+    }
+    const queued = await this.takeQueuedTexts();
+    await this.abort();
+    this.currentAssistant = undefined;
+    this.updateStatus("idle");
+    this.unflagQueued();
+    const combined = [...queued, text.trim()].filter(Boolean).join("\n\n");
+    if (!combined && contexts.length === 0 && images.length === 0) return;
+    if (queued.length) {
+      this.pushNote(
+        "info",
+        `Interrupted the run and sent it together with ${queued.length} queued message${
+          queued.length === 1 ? "" : "s"
+        }.`
+      );
+    }
+    await this.sendPrompt(combined, contexts, images);
+  }
+
+  async takeBackQueue(): Promise<void> {
+    const queued = await this.takeQueuedTexts();
+    if (!queued.length) return;
+    this.unflagQueued();
+    this.post({ t: "insertText", text: queued.join("\n\n") });
   }
 
   private async handleBuiltinSlash(input: string): Promise<boolean> {
@@ -2037,7 +2179,7 @@ export class ChatController {
         return;
       }
       const context = this.selectionContext(editor);
-      if (context) this.postWhenReady({ t: "context.add", context });
+      if (context) this.postWhenReady(this.contextMessage(context));
     } else {
       if (editor.document.uri.scheme !== "file") {
         void vscode.window.showInformationMessage("The active editor is not a file on disk.");
@@ -2047,14 +2189,13 @@ export class ChatController {
         await this.attachFiles([editor.document.uri.fsPath], []);
         return;
       }
-      this.postWhenReady({
-        t: "context.add",
-        context: {
+      this.postWhenReady(
+        this.contextMessage({
           kind: "file",
           path: vscode.workspace.asRelativePath(editor.document.uri, false),
           languageId: editor.document.languageId,
-        },
-      });
+        })
+      );
     }
     this.postWhenReady({ t: "focusComposer" });
   }
@@ -2124,7 +2265,7 @@ export class ChatController {
       const key = relative.toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
-      this.postWhenReady({ t: "context.add", context: { kind: "file", path: relative } });
+      this.postWhenReady(this.contextMessage({ kind: "file", path: relative }));
       added += 1;
     };
 
@@ -2145,10 +2286,9 @@ export class ChatController {
       const key = name.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
-      this.postWhenReady({
-        t: "context.add",
-        context: { kind: "file", path: name, text: file.text.slice(0, 500_000) },
-      });
+      this.postWhenReady(
+        this.contextMessage({ kind: "file", path: name, text: file.text.slice(0, 500_000) })
+      );
       added += 1;
     }
 

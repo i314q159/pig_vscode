@@ -10,8 +10,9 @@ Integrates the [PiG](https://github.com/MichaelKinsy/PiG) coding agent into VS C
 - Context: reference workspace files with `@`, add files with `+`, add editor selections to the chat, and right-click `Explain / Fix with PiG`
 - Shell commands: start a message with `!` to run it through PiG's Bash tool (`!!` runs it without adding the command or output to the model context)
 - Sessions: new chat, a recent-session panel in the chat header, resume history (from `~/.pig/agent/sessions`), `/compact`, message queueing and stopping
+- Queueing: a single queue, like Claude Code — `Enter` while a run is active queues the message and PiG delivers it at the next boundary; `Ctrl+Enter` sends the draft and the queue right away and interrupts the run; `Up` on an empty composer takes the queued messages back for editing
 - Models: switch model and thinking level from the bottom dropdowns
-- Shortcuts: `Ctrl+Esc` (`Cmd+Esc` on macOS) opens the chat, `Esc` stops the current run
+- Shortcuts: `Ctrl+Esc` (`Cmd+Esc` on macOS) opens the chat, `Ctrl+Enter` sends the queue now, `Esc` stops the current run
 
 This extension communicates with PiG over the JSON Lines protocol of `pig --mode rpc` and does not modify PiG itself.
 
@@ -33,6 +34,7 @@ This extension communicates with PiG over the JSON Lines protocol of `pig --mode
 | `PiG: Explain Selection with PiG` | Explain the selected code |
 | `PiG: Fix Selection with PiG` | Fix the selected code |
 | `PiG: Restart PiG Process` | Restart the pig process |
+| `PiG: Select Model...` | Pick the model for the session |
 
 ## Settings
 

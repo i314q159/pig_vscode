@@ -73,6 +73,7 @@ const thinkingMenuEl = document.getElementById("thinkingMenu") as HTMLElement;
 const statusEl = document.getElementById("status") as HTMLElement;
 const usageEl = document.getElementById("usage") as HTMLElement;
 const queueEl = document.getElementById("queue") as HTMLElement;
+const hintEl = document.getElementById("hint") as HTMLElement;
 const toastEl = document.getElementById("toast") as HTMLElement;
 
 let ui: UiState = {
@@ -902,6 +903,14 @@ function renderThinkingSelect(): void {
   thinkingPicker.setTitle(`Thinking effort: ${THINKING_TITLES[current] || current}`);
 }
 
+function renderHint(): void {
+  if (!hintEl) return;
+  hintEl.textContent =
+    ui.status === "streaming"
+      ? "Enter queues · Ctrl+Enter sends now (interrupts) · Esc stops · ↑ on empty input takes the queue back"
+      : "Enter to send · Shift+Enter for newline · @ files · / commands · paste images";
+}
+
 function hasComposerContent(): boolean {
   return inputEl.value.trim().length > 0 || contexts.length > 0 || images.length > 0;
 }
@@ -927,6 +936,7 @@ function renderStatus(): void {
   sendBtn.title = streaming ? "Stop (Esc)" : "Send (Enter)";
   sendBtn.setAttribute("aria-label", streaming ? "Stop" : "Send");
   sendBtn.classList.toggle("is-stop", streaming);
+  renderHint();
 
   let statusText = "";
   if (ui.status === "starting") statusText = "Starting PiG...";
@@ -936,9 +946,12 @@ function renderStatus(): void {
   statusEl.textContent = statusText;
   statusEl.className = `status${ui.status === "error" ? " error" : ""}`;
 
-  const queued = (ui.queue?.steering?.length || 0) + (ui.queue?.followUp?.length || 0);
+  const queues = ui.queue || { steering: [], followUp: [] };
+  const queued = (queues.steering?.length || 0) + (queues.followUp?.length || 0);
   queueEl.classList.toggle("hidden", queued === 0);
-  queueEl.textContent = queued ? `Queue ${queued}` : "";
+  queueEl.textContent = queued ? `Queue ${queued} · clear` : "";
+  queueEl.title = queued ? "Click to clear · Ctrl+Enter sends the queue now" : "";
+  queueEl.setAttribute("aria-label", queueEl.title);
 
   const parts: string[] = [];
   if (ui.usage?.total) parts.push(`${formatTokens(ui.usage.total)} tokens`);
@@ -982,13 +995,26 @@ function renderContexts(): void {
   contextsEl.innerHTML = "";
   contextsEl.classList.toggle("hidden", contexts.length === 0);
   contexts.forEach((context, index) => {
-    const chip = div("context-chip");
+    const chip = div(`context-chip${context.auto ? " auto" : ""}`);
+    const icon = fileIcon({
+      path: context.path,
+      icon: contextIcons.get(contextIconKey(context)),
+    });
+    icon.classList.add("chip-file-icon");
     const label = document.createElement("span");
     label.className = "context-label";
     const suffix =
       context.kind === "selection" ? `:${context.startLine ?? "?"}-${context.endLine ?? "?"}` : "";
     label.textContent = `${basename(context.path)}${suffix}`;
-    label.title = `${context.kind === "selection" ? "Selection" : "File"}: ${context.path}`;
+    label.title = `${context.kind === "selection" ? "Selection" : "File"}: ${context.path} (click to open)`;
+    label.addEventListener("click", () => {
+      vscode.postMessage({
+        t: "openFile",
+        path: context.path,
+        search: context.kind === "selection" ? context.text : undefined,
+      });
+      inputEl.focus();
+    });
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "context-remove";
@@ -996,21 +1022,48 @@ function renderContexts(): void {
     remove.title = "Remove";
     remove.addEventListener("click", () => {
       contexts.splice(index, 1);
+      if (!contexts.some((existing) => contextIconKey(existing) === contextIconKey(context))) {
+        contextIcons.delete(contextIconKey(context));
+      }
       renderContexts();
       inputEl.focus();
       saveWebviewState();
     });
-    chip.append(label, remove);
+    chip.append(icon, label, remove);
     contextsEl.appendChild(chip);
   });
   updateSendState();
 }
 
-function addContext(context: ChatContext): void {
+function contextKey(context: ChatContext): string {
+  return `${context.kind}|${context.path}|${context.startLine ?? ""}|${context.endLine ?? ""}`;
+}
 
-  if (context.auto) contexts = contexts.filter((existing) => !existing.auto);
-  const key = `${context.kind}|${context.path}|${context.startLine ?? ""}|${context.endLine ?? ""}`;
-  if (contexts.some((existing) => `${existing.kind}|${existing.path}|${existing.startLine ?? ""}|${existing.endLine ?? ""}` === key)) {
+const contextIcons = new Map<string, FileIconInfo>();
+
+function contextIconKey(context: ChatContext): string {
+  return context.path.toLowerCase();
+}
+
+function addContext(context: ChatContext, icon?: FileIconInfo): void {
+  if (icon) contextIcons.set(contextIconKey(context), icon);
+  if (context.auto) {
+    contexts = contexts.filter(
+      (existing) => !existing.auto || existing.kind !== context.kind
+    );
+  }
+  // A file contributes at most one chip: the whole file and a selection from
+  // that file are mutually exclusive in both directions, so attaching one
+  // replaces the other instead of stacking up duplicated text.
+  contexts = contexts.filter(
+    (existing) =>
+      !(
+        existing.kind !== context.kind &&
+        existing.path.toLowerCase() === context.path.toLowerCase()
+      )
+  );
+  const key = contextKey(context);
+  if (contexts.some((existing) => contextKey(existing) === key)) {
     renderContexts();
     saveWebviewState();
     return;
@@ -1029,6 +1082,7 @@ const IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image
 
 function isImageFile(file: File): boolean {
   const type = (file.type || "").toLowerCase();
+  if (type === "image/svg+xml") return false;
   if (IMAGE_MIME_TYPES.has(type)) return true;
   const dot = file.name.lastIndexOf(".");
   const extension = dot >= 0 ? file.name.slice(dot).toLowerCase() : "";
@@ -1401,7 +1455,7 @@ function applyMenuEntry(index: number): void {
     inputEl.value = `${value.slice(0, start)}${value.slice(end)}`.replace(/\s+$/, " ");
     autoResize();
   }
-  addContext({ kind: "file", path: entry.path });
+  addContext({ kind: "file", path: entry.path }, entry.icon);
   closeMenu();
   inputEl.focus();
 }
@@ -1443,11 +1497,11 @@ function updateMenusFromInput(): void {
   closeMenu();
 }
 
-function submit(): void {
+function flushComposer(target: "send" | "sendNow"): void {
   const value = inputEl.value;
   if (!value.trim() && contexts.length === 0 && images.length === 0) return;
   vscode.postMessage({
-    t: "send",
+    t: target,
     text: value,
     contexts: contexts.slice(),
     images: images.slice(),
@@ -1461,6 +1515,14 @@ function submit(): void {
   closeMenu();
   inputEl.focus();
   saveWebviewState();
+}
+
+function submit(): void {
+  flushComposer("send");
+}
+
+function submitNow(): void {
+  flushComposer("sendNow");
 }
 
 window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
@@ -1559,9 +1621,25 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
         }
       }
       break;
+    case "fileIcons.fonts":
+      ensureFileIconFonts(message.fonts);
+      break;
     case "context.add":
-      addContext(message.context);
+      ensureFileIconFonts(message.fonts || []);
+      addContext(message.context, message.icon);
       inputEl.focus();
+      break;
+    case "contexts.clear":
+      contexts = [];
+      renderContexts();
+      saveWebviewState();
+      break;
+    case "context.removeAuto":
+      if (message.previous) {
+        contexts = contexts.filter((existing) => !existing.auto || contextKey(existing) !== message.previous);
+        renderContexts();
+        saveWebviewState();
+      }
       break;
     case "image.add":
       addImage(message.image);
@@ -1586,8 +1664,8 @@ const TEXT_ATTACHMENT_EXTENSIONS = new Set([
   ".c", ".cc", ".cfg", ".conf", ".cpp", ".cs", ".css", ".csv", ".env", ".go", ".gradle",
   ".h", ".hpp", ".html", ".ini", ".java", ".js", ".json", ".jsonc", ".jsx", ".kt", ".less",
   ".log", ".lua", ".md", ".mjs", ".php", ".properties", ".ps1", ".py", ".rb", ".rs", ".sass",
-  ".scss", ".sh", ".sql", ".svelte", ".swift", ".toml", ".ts", ".tsx", ".txt", ".vue", ".xml",
-  ".yaml", ".yml",
+  ".scss", ".sh", ".sql", ".svg", ".svelte", ".swift", ".toml", ".ts", ".tsx", ".txt", ".vue",
+  ".xml", ".yaml", ".yml",
 ]);
 
 function isTextAttachment(file: File): boolean {
@@ -1595,7 +1673,14 @@ function isTextAttachment(file: File): boolean {
   const extension = dot >= 0 ? file.name.slice(dot).toLowerCase() : "";
   if (TEXT_ATTACHMENT_EXTENSIONS.has(extension)) return true;
   const type = (file.type || "").toLowerCase();
-  return type.startsWith("text/") || type === "application/json" || type === "application/xml" || type.endsWith("+xml");
+  return (
+    type.startsWith("text/") ||
+    type === "application/json" ||
+    type === "application/xml" ||
+    type === "image/svg+xml" ||
+    (type.startsWith("image/") && type.endsWith("+xml")) ||
+    type.endsWith("+xml")
+  );
 }
 
 function fileUriList(data: DataTransfer): string[] {
@@ -1726,6 +1811,11 @@ composerEl.addEventListener("drop", (event) => {
   void attachFromDataTransfer(data);
 });
 
+queueEl.addEventListener("click", () => {
+  if (queueEl.classList.contains("hidden")) return;
+  vscode.postMessage({ t: "clearQueue" });
+});
+
 sendBtn.addEventListener("click", () => {
   if (ui.status === "streaming") {
     vscode.postMessage({ t: "stop" });
@@ -1779,6 +1869,25 @@ inputEl.addEventListener("input", () => {
 
 inputEl.addEventListener("keydown", (event) => {
   if (event.isComposing) return;
+
+  // Ctrl/Cmd+Enter sends the draft and the queue right away, interrupting
+  // the running turn. Plain Enter only queues while a run is in progress.
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    submitNow();
+    return;
+  }
+
+  if (
+    event.key === "ArrowUp" &&
+    !menuMode &&
+    !inputEl.value &&
+    (ui.queue?.steering?.length || 0) + (ui.queue?.followUp?.length || 0) > 0
+  ) {
+    event.preventDefault();
+    vscode.postMessage({ t: "takeBackQueue" });
+    return;
+  }
 
   if (menuMode) {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
