@@ -1246,7 +1246,11 @@ body {
 }
 
 .picker.model-pick {
-  max-width: 156px;
+  /* Width follows the selected model name: the label is never truncated to a
+     fixed cap, it only ellipsizes when the toolbar genuinely runs out of room. */
+  flex: 0 1 auto;
+  min-width: 64px;
+  max-width: none;
 }
 
 .picker.thinking-pick {

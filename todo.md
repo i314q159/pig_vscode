@@ -37,3 +37,5 @@
   - 修复：对齐 Claude Code 的队列模型——`Ctrl+Enter` 新增 `sendNow`（先 `clear_queue` 取回排队文本再 `abort`，然后作为一条新 prompt 立即发送，不丢消息也不重复）；空输入框按 `↑` 走 `takeBackQueue` 把排队文本取回输入框编辑；运行中 Enter 仍然只排队；修正 Steer / Follow-up 的提示文案。
 - [x] Follow-up / Steer 两个模式开关不符合 Claude Code 的单队列模型，用户要先想清楚选哪个模式。
   - 修复：删除模式开关和 `sendMode` 全部插件（`ChatContext.sendMode`、`context.add`/`contexts.clear` 的 `mode`、`.mode-button`、`.context-chip.queued`）；运行期间发送统一走 RPC `steer`（下个工具边界或在 turn 落定时投递），需要立刻插队就用 `Ctrl+Enter`。
+- [x] 输入框左下角的模型选择器宽度写死 `max-width: 156px`，长模型名被省略号截断。
+  - 修复：`.picker.model-pick` 改为 `max-width: none` + `min-width: 64px`，宽度跟随当前模型名自然伸缩，只在工具栏真的放不下时才出省略号（发送按钮是固定尺寸，不受挤压）。
