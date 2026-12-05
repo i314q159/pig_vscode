@@ -7,7 +7,7 @@ Integrates the [PiG](https://github.com/MichaelKinsy/PiG) coding agent into VS C
 - Edit review: open any captured edit in VS Code's native diff editor and revert it; each user message can restore every file edit made after it
 - Images: paste a screenshot or drag an image into the composer; it is sent as an image block to the model
 - Interactive confirmations: select / confirm / input / editor dialogs requested by PiG extensions via `ctx.ui` are shown inline
-- Context: reference workspace files with `@`, add files with `+`, add editor selections to the chat, and right-click `Explain / Fix with PiG`
+- Context: the composer keeps one automatic chip for the file you are editing — just the selected lines when there is a selection, the whole file otherwise — so a file never appears twice; reference workspace files with `@`, pin more files with `+`, and right-click `Explain / Fix with PiG`
 - Shell commands: start a message with `!` to run it through PiG's Bash tool (`!!` runs it without adding the command or output to the model context)
 - Sessions: new chat, a recent-session panel in the chat header, resume history (from `~/.pig/agent/sessions`), `/compact`, message queueing and stopping
 - Queueing: a single queue, like Claude Code — `Enter` while a run is active queues the message and PiG delivers it at the next boundary; `Ctrl+Enter` sends the draft and the queue right away and interrupts the run; `Up` on an empty composer takes the queued messages back for editing
@@ -48,7 +48,7 @@ This extension communicates with PiG over the JSON Lines protocol of `pig --mode
 | `pig.projectTrust` | `ask` | Trust policy for project-local `.pig` configuration: `ask` / `always` / `never` |
 | `pig.showThinking` | `true` | Whether to show thinking blocks |
 | `pig.autoScroll` | `true` | Auto-scroll to the latest message while replying |
-| `pig.autoAddSelection` | `true` | Add the active editor selection to the composer automatically |
+| `pig.autoAddSelection` | `true` | Mirror the active editor's selection in the composer chip instead of the whole file |
 
 ## Development
 

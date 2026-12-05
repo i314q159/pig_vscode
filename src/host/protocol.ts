@@ -163,6 +163,15 @@ export interface ChatContext {
   auto?: boolean;
 }
 
+/**
+ * Identity of a context chip: one file, and either the whole file or a line
+ * range from it. The host and the webview share it so both sides agree on
+ * which automatic chip is already on screen.
+ */
+export function contextKey(context: ChatContext): string {
+  return `${context.kind}|${context.path}|${context.startLine ?? ""}|${context.endLine ?? ""}`;
+}
+
 export interface DroppedFile {
   name: string;
 
@@ -216,7 +225,7 @@ export type HostMessage =
   | { t: "focusComposer" }
   | { t: "mention.results"; query: string; items: FileMentionItem[]; fonts?: FileIconFont[] }
   | { t: "context.add"; context: ChatContext; icon?: FileIconInfo; fonts?: FileIconFont[] }
-  | { t: "context.removeAuto"; previous: string | null }
+  | { t: "context.auto"; context?: ChatContext; icon?: FileIconInfo; fonts?: FileIconFont[] }
   | { t: "contexts.clear" }
   | { t: "fileIcons.fonts"; fonts: FileIconFont[] }
   | { t: "image.add"; image: ChatImage }
@@ -253,6 +262,8 @@ export type WebviewMessage =
   | { t: "openFile"; path: string; search?: string }
   | { t: "pickFiles" }
   | { t: "attachActive"; target: "file" | "selection" }
+  | { t: "dismissAutoContext"; path: string }
+  | { t: "refreshAutoContext" }
   | { t: "attachFiles"; paths?: string[]; files?: DroppedFile[]; fallbackText?: string }
   | { t: "searchFiles"; query: string }
   | { t: "command"; name: string; arg?: string }

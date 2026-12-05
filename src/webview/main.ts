@@ -15,6 +15,7 @@ import type {
   UiState,
   WebviewMessage,
 } from "../host/protocol";
+import { contextKey } from "../host/protocol";
 import { compactDiff, diffLines } from "./diff";
 import { escapeText, renderMarkdown } from "./markdown";
 
@@ -92,7 +93,11 @@ const elementById = new Map<string, HTMLElement>();
 const liveBlocks = new Map<string, Map<number, AssistantBlock>>();
 const openToolState = new Map<string, boolean>();
 const openThinkingState = new Map<string, boolean>();
-let contexts: ChatContext[] = Array.isArray(savedState.contexts) ? savedState.contexts : [];
+let contexts: ChatContext[] = Array.isArray(savedState.contexts)
+  ? // The automatic chip belongs to the host: it is re-sent once the webview is
+    // ready, so a chip restored from an older editor state is always stale.
+    savedState.contexts.filter((context) => !context.auto)
+  : [];
 let images: ChatImage[] = [];
 let restoredScroll = false;
 let stateSaveTimer: number | undefined;
@@ -144,7 +149,9 @@ function saveWebviewState(debounce = false): void {
   }
   vscode.setState({
     draft: inputEl.value,
-    contexts: contexts.slice(),
+    // The automatic chip is re-sent by the host on reload; persisting it would
+    // freeze a stale editor state (and its selection text) into webview state.
+    contexts: contexts.filter((context) => !context.auto),
     scrollTop: messagesEl.scrollTop,
     pinnedToBottom: isNearBottom(),
   });
@@ -911,8 +918,18 @@ function renderHint(): void {
       : "Enter to send · Shift+Enter for newline · @ files · / commands · paste images";
 }
 
+function queuedCount(): number {
+  return (ui.queue?.steering?.length || 0) + (ui.queue?.followUp?.length || 0);
+}
+
+function hasAttachedContext(): boolean {
+  // The automatic chip only mirrors the editor; it must not make an otherwise
+  // empty composer look ready to send.
+  return contexts.some((context) => !context.auto);
+}
+
 function hasComposerContent(): boolean {
-  return inputEl.value.trim().length > 0 || contexts.length > 0 || images.length > 0;
+  return inputEl.value.trim().length > 0 || hasAttachedContext() || images.length > 0;
 }
 
 function updateSendState(): void {
@@ -946,8 +963,7 @@ function renderStatus(): void {
   statusEl.textContent = statusText;
   statusEl.className = `status${ui.status === "error" ? " error" : ""}`;
 
-  const queues = ui.queue || { steering: [], followUp: [] };
-  const queued = (queues.steering?.length || 0) + (queues.followUp?.length || 0);
+  const queued = queuedCount();
   queueEl.classList.toggle("hidden", queued === 0);
   queueEl.textContent = queued ? `Queue ${queued} · clear` : "";
   queueEl.title = queued ? "Click to clear · Ctrl+Enter sends the queue now" : "";
@@ -996,6 +1012,7 @@ function renderContexts(): void {
   contextsEl.classList.toggle("hidden", contexts.length === 0);
   contexts.forEach((context, index) => {
     const chip = div(`context-chip${context.auto ? " auto" : ""}`);
+    if (context.auto) chip.title = "Follows the file you are editing";
     const icon = fileIcon({
       path: context.path,
       icon: contextIcons.get(contextIconKey(context)),
@@ -1019,8 +1036,13 @@ function renderContexts(): void {
     remove.type = "button";
     remove.className = "context-remove";
     remove.textContent = "×";
-    remove.title = "Remove";
+    remove.title = context.auto ? "Dismiss for this file" : "Remove";
     remove.addEventListener("click", () => {
+      // The automatic chip is owned by the host: dismissing it keeps it hidden
+      // until the editor moves on, while removing a pinned chip asks the host
+      // to re-check whether the automatic chip should come back.
+      if (context.auto) vscode.postMessage({ t: "dismissAutoContext", path: context.path });
+      else vscode.postMessage({ t: "refreshAutoContext" });
       contexts.splice(index, 1);
       if (!contexts.some((existing) => contextIconKey(existing) === contextIconKey(context))) {
         contextIcons.delete(contextIconKey(context));
@@ -1035,10 +1057,6 @@ function renderContexts(): void {
   updateSendState();
 }
 
-function contextKey(context: ChatContext): string {
-  return `${context.kind}|${context.path}|${context.startLine ?? ""}|${context.endLine ?? ""}`;
-}
-
 const contextIcons = new Map<string, FileIconInfo>();
 
 function contextIconKey(context: ChatContext): string {
@@ -1047,28 +1065,50 @@ function contextIconKey(context: ChatContext): string {
 
 function addContext(context: ChatContext, icon?: FileIconInfo): void {
   if (icon) contextIcons.set(contextIconKey(context), icon);
+  const pathKey = context.path.toLowerCase();
   if (context.auto) {
+    // The automatic chip mirrors the editor, so there is exactly one of them.
+    // A chip the user pinned for the same file wins: the auto chip would only
+    // duplicate it.
+    contexts = contexts.filter((existing) => !existing.auto);
+    if (contexts.some((existing) => context.path.toLowerCase() === pathKey)) {
+      renderContexts();
+      saveWebviewState();
+      return;
+    }
+  } else {
+    // Pinned chips take precedence over the automatic one for the same file,
+    // and a file contributes at most one pinned chip: the whole file and a
+    // selection from that file are mutually exclusive.
     contexts = contexts.filter(
-      (existing) => !existing.auto || existing.kind !== context.kind
+      (existing) =>
+        !(
+          existing.path.toLowerCase() === pathKey &&
+          (existing.auto || existing.kind !== context.kind)
+        )
     );
   }
-  // A file contributes at most one chip: the whole file and a selection from
-  // that file are mutually exclusive in both directions, so attaching one
-  // replaces the other instead of stacking up duplicated text.
-  contexts = contexts.filter(
-    (existing) =>
-      !(
-        existing.kind !== context.kind &&
-        existing.path.toLowerCase() === context.path.toLowerCase()
-      )
-  );
   const key = contextKey(context);
   if (contexts.some((existing) => contextKey(existing) === key)) {
     renderContexts();
     saveWebviewState();
     return;
   }
-  contexts.push(context);
+  // The automatic chip is the composer's primary context; keep it leftmost.
+  if (context.auto) contexts.unshift(context);
+  else contexts.push(context);
+  renderContexts();
+  saveWebviewState();
+}
+
+/** The host's single automatic chip: replace it, or drop it when the editor closed. */
+function applyAutoContext(context: ChatContext | undefined, icon?: FileIconInfo): void {
+  if (context) {
+    addContext({ ...context, auto: true }, icon);
+    return;
+  }
+  if (!contexts.some((existing) => existing.auto)) return;
+  contexts = contexts.filter((existing) => !existing.auto);
   renderContexts();
   saveWebviewState();
 }
@@ -1499,7 +1539,10 @@ function updateMenusFromInput(): void {
 
 function flushComposer(target: "send" | "sendNow"): void {
   const value = inputEl.value;
-  if (!value.trim() && contexts.length === 0 && images.length === 0) return;
+  // Ctrl+Enter on an empty composer still flushes the queue while a run is
+  // active; plain Enter only queues once there is something to send.
+  const sendsQueue = target === "sendNow" && ui.status === "streaming" && queuedCount() > 0;
+  if (!value.trim() && !hasAttachedContext() && images.length === 0 && !sendsQueue) return;
   vscode.postMessage({
     t: target,
     text: value,
@@ -1626,20 +1669,17 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
       break;
     case "context.add":
       ensureFileIconFonts(message.fonts || []);
-      addContext(message.context, message.icon);
+      addContext({ ...message.context, auto: false }, message.icon);
       inputEl.focus();
+      break;
+    case "context.auto":
+      ensureFileIconFonts(message.fonts || []);
+      applyAutoContext(message.context, message.icon);
       break;
     case "contexts.clear":
       contexts = [];
       renderContexts();
       saveWebviewState();
-      break;
-    case "context.removeAuto":
-      if (message.previous) {
-        contexts = contexts.filter((existing) => !existing.auto || contextKey(existing) !== message.previous);
-        renderContexts();
-        saveWebviewState();
-      }
       break;
     case "image.add":
       addImage(message.image);
@@ -1882,7 +1922,7 @@ inputEl.addEventListener("keydown", (event) => {
     event.key === "ArrowUp" &&
     !menuMode &&
     !inputEl.value &&
-    (ui.queue?.steering?.length || 0) + (ui.queue?.followUp?.length || 0) > 0
+    queuedCount() > 0
   ) {
     event.preventDefault();
     vscode.postMessage({ t: "takeBackQueue" });

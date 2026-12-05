@@ -220,7 +220,7 @@
         "pig.autoAddSelection": {
           "type": "boolean",
           "default": true,
-          "description": "Automatically add the mouse-selected text in the active editor to the PiG composer while the PiG view is visible."
+          "description": "Mirror the text selected in the active editor in PiG's automatic context chip instead of the whole file."
         }
       }
     }

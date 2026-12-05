@@ -39,3 +39,11 @@
   - 修复：删除模式开关和 `sendMode` 全部插件（`ChatContext.sendMode`、`context.add`/`contexts.clear` 的 `mode`、`.mode-button`、`.context-chip.queued`）；运行期间发送统一走 RPC `steer`（下个工具边界或在 turn 落定时投递），需要立刻插队就用 `Ctrl+Enter`。
 - [x] 输入框左下角的模型选择器宽度写死 `max-width: 156px`，长模型名被省略号截断。
   - 修复：`.picker.model-pick` 改为 `max-width: none` + `min-width: 64px`，宽度跟随当前模型名自然伸缩，只在工具栏真的放不下时才出省略号（发送按钮是固定尺寸，不受挤压）。
+- [x] 上下文 chip 逻辑混乱：当前编辑的文件和选区会同时挂两个自动 chip；关闭文件后自动 chip 还在；手动 pin 的 chip 会被同路径的自动 chip 顶掉。
+  - 修复：自动 chip 改成**单槽位**，由插件端独占维护——有选区就是 `文件:起-止`，没有选区就是整个文件，两种形态互斥、同一时间只有一个；切换文件时整块替换。
+  - 修复：新增 `onDidChangeVisibleTextEditors` / `onDidChangeTabs` 监听，编辑器标签关闭后立即移除对应 chip，不再因为聊天面板持有焦点而残留。
+  - 修复：焦点在聊天面板或终端时 `window.activeTextEditor` 常常是 `undefined`，改用「最后跟随的编辑器 + 活动标签页」兜底，避免 chip 无端消失，也让刚打开聊天时就能显示当前文件。
+  - 修复：手动 pin 的 chip 优先于自动 chip（同一文件不再重复挂两份）；点掉 × 关闭自动 chip 后，离开并重新回到这个文件前都不会再自动出现。
+  - 修复：只有自动 chip、没有输入文字时发送按钮不再变为可发送状态，回车不会把「当前文件」当成一条空消息发出去。
+  - 修复：自动 chip 不再把 `/` 内置命令和 `!` shell 命令当成普通消息发给模型（只有手动 pin 的上下文才阻止内置命令）。
+  - 修复：输入框为空时 `Ctrl+Enter` 依旧能立即发出队列（被「没有内容」的提前返回拦住过）。
