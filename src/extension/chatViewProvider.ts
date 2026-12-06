@@ -109,10 +109,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     </button>
 
     <footer class="composer" id="composer">
-      <div id="images" class="images hidden"></div>
-      <div id="contexts" class="contexts"></div>
       <div id="menu" class="menu hidden" role="listbox"></div>
       <div class="input-shell">
+        <div id="images" class="images hidden"></div>
+        <div id="contexts" class="contexts hidden"></div>
         <div class="input-wrap">
           <div class="input-placeholder" id="inputPlaceholder" aria-hidden="true">
             <span class="input-placeholder-title">Ask PiG…</span>

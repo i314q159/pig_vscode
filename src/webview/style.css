@@ -1131,7 +1131,6 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-  margin-bottom: 6px;
 }
 
 /* Claude-style add button in the composer toolbar: a quiet round "+" that
@@ -1145,15 +1144,20 @@ body {
 .add-button {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
   padding: 0;
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: var(--pig-muted);
+  color: var(--vscode-descriptionForeground, var(--pig-muted));
   cursor: pointer;
   transition: background 120ms var(--pig-ease), color 120ms var(--pig-ease);
+}
+
+.add-button svg {
+  width: 16px;
+  height: 16px;
 }
 
 .add-button:hover,
@@ -1310,21 +1314,17 @@ body {
 .input-shell {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 11px 12px 9px;
-  border: 1px solid var(--pig-border);
-  border-radius: 18px;
+  gap: 4px;
+  padding: 9px 10px 6px;
+  border: 1px solid var(--vscode-input-border, var(--pig-border));
+  border-radius: var(--vscode-cornerRadius-large, 8px);
   background: var(--vscode-input-background, var(--pig-surface));
   box-shadow: none;
   transition: border-color 160ms var(--pig-ease);
 }
 
-.input-shell:hover {
-  border-color: var(--pig-border-strong);
-}
-
 .input-shell:focus-within {
-  border-color: var(--pig-border-strong);
+  border-color: var(--vscode-focusBorder, var(--pig-accent));
   box-shadow: none;
 }
 
@@ -1338,7 +1338,7 @@ body {
 .composer-toolbar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -1378,13 +1378,13 @@ body {
   align-items: center;
   min-width: 0;
   max-width: 100%;
-  padding: 3px 8px;
+  padding: 2px 7px;
   border: none;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--pig-muted);
   font-family: var(--vscode-font-family);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
   white-space: nowrap;
   cursor: pointer;
@@ -1534,16 +1534,22 @@ body {
 .send-button {
   display: grid;
   place-items: center;
-  flex: 0 0 27px;
-  width: 27px;
-  height: 27px;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
   border: none;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
-  color: var(--pig-muted);
+  color: var(--vscode-descriptionForeground, var(--pig-muted));
   cursor: pointer;
   transition: background 130ms var(--pig-ease), color 130ms var(--pig-ease),
     transform 180ms var(--pig-ease-spring), box-shadow 160ms var(--pig-ease);
+}
+
+.send-button svg {
+  width: 16px;
+  height: 16px;
 }
 
 .send-button:hover {
@@ -1561,40 +1567,29 @@ body {
 }
 
 .send-button {
-  flex: 0 0 30px;
-  width: 30px;
-  height: 30px;
   border-radius: 50%;
-  background: var(--pig-surface-strong);
-  color: var(--pig-muted);
-}
-
-.send-button.ready {
-  background: var(--pig-surface-strong);
-  color: var(--vscode-foreground, inherit);
-  box-shadow: none;
-}
-
-.send-button.ready:hover {
-  background: var(--pig-surface-strong);
-  color: var(--vscode-foreground, inherit);
-  transform: scale(1.04);
-}
-
-.send-button.ready:active {
-  transform: scale(0.96);
-}
-
-.send-button.is-stop {
   background: transparent;
-  color: var(--vscode-errorForeground, #c94a4a);
+  color: var(--vscode-descriptionForeground, var(--pig-muted));
+}
+
+/* Like VS Code's chat submit button: a plain icon while there is nothing to
+   send, a filled circle whenever it is actionable (send or stop). */
+.send-button.ready,
+.send-button.is-stop {
+  background: var(--vscode-button-background, var(--pig-accent));
+  color: var(--vscode-button-foreground, #fff);
   box-shadow: none;
 }
 
+.send-button.ready:hover,
 .send-button.is-stop:hover {
-  background: rgba(248, 81, 73, 0.14);
-  color: var(--vscode-errorForeground, #c94a4a);
-  transform: none;
+  background: var(--vscode-button-hoverBackground, var(--pig-accent-strong));
+  color: var(--vscode-button-foreground, #fff);
+}
+
+.send-button.ready:active,
+.send-button.is-stop:active {
+  transform: scale(0.96);
 }
 
 .composer-bar {
@@ -1976,7 +1971,6 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 6px;
 }
 
 .image-chip {
