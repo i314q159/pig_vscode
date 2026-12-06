@@ -7,6 +7,7 @@ import type {
   DroppedFile,
   FileIconFont,
   FileIconInfo,
+  FileMentionItem,
   HostMessage,
   NoteItem,
   RequestItem,
@@ -107,8 +108,13 @@ let menuMode: "slash" | "mention" | null = null;
 let menuIndex = 0;
 type MenuEntry =
   | { kind: "slash"; name: string; description?: string; builtin?: boolean }
-  | { kind: "file"; path: string; icon?: FileIconInfo; recent?: boolean };
+  | { kind: "file"; path: string; icon?: FileIconInfo; recent?: boolean; depth?: number }
+  | { kind: "dir"; path: string; depth: number; expanded: boolean; count: number };
 let menuEntries: MenuEntry[] = [];
+/** Folders whose open/closed state the user changed; the tree remembers it. */
+const dirOpenOverrides = new Map<string, boolean>();
+/** Files the last empty-query response returned; the tree is rebuilt from them. */
+let treeFiles: FileMentionItem[] = [];
 
 let menuApplyOnResults = false;
 let mentionStart = -1;
@@ -118,6 +124,8 @@ let mentionTimer: number | undefined;
 let toastTimer: number | undefined;
 let assistantFrame = 0;
 const pendingAssistants = new Set<string>();
+/** Ticks the "Working · 2m 15s" label while a run is in progress. */
+let runTimer: number | undefined;
 
 function div(className: string): HTMLDivElement {
   const element = document.createElement("div");
@@ -943,6 +951,36 @@ function updateSendState(): void {
   sendBtn.setAttribute("aria-disabled", String(!hasComposerContent() && !streaming));
 }
 
+/** "2m 15s" style elapsed label for the current run; "" when idle. */
+function runElapsed(): string {
+  const started = ui.runStartedAt;
+  if (ui.status !== "streaming" || typeof started !== "number") return "";
+  const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
+}
+
+/** Keep the elapsed clock ticking exactly while a run is active. */
+function syncRunTimer(): void {
+  const running = ui.status === "streaming" && typeof ui.runStartedAt === "number";
+  if (!running) {
+    if (runTimer !== undefined) {
+      window.clearInterval(runTimer);
+      runTimer = undefined;
+    }
+    return;
+  }
+  if (runTimer !== undefined) return;
+  runTimer = window.setInterval(() => {
+    const elapsed = runElapsed();
+    if (!elapsed) {
+      syncRunTimer();
+      return;
+    }
+    statusEl.textContent = `PiG is working... ${elapsed}`;
+  }, 1000);
+}
+
 function renderStatus(): void {
   sessionNameEl.textContent = ui.sessionName || "";
   sessionNameEl.title = ui.sessionFile || ui.sessionId || "";
@@ -963,8 +1001,11 @@ function renderStatus(): void {
   else if (ui.status === "streaming") statusText = "PiG is working...";
   else if (ui.status === "error") statusText = "PiG error";
   if (ui.extensionStatus) statusText = ui.extensionStatus;
+  const elapsed = runElapsed();
+  if (elapsed) statusText = `${statusText} ${elapsed}`;
   statusEl.textContent = statusText;
   statusEl.className = `status${ui.status === "error" ? " error" : ""}`;
+  syncRunTimer();
 
   const queued = queuedCount();
   queueEl.classList.toggle("hidden", queued === 0);
@@ -999,7 +1040,8 @@ function applyStatePatch(patch: Partial<UiState>): void {
     "extensionStatus" in patch ||
     "sessionName" in patch ||
     "sessionFile" in patch ||
-    "sessionId" in patch
+    "sessionId" in patch ||
+    "runStartedAt" in patch
   ) {
     renderStatus();
   }
@@ -1444,8 +1486,13 @@ function fileIcon(entry: { path: string; icon?: FileIconInfo }): HTMLElement {
 /** File icon, basename, muted directory and the "recently opened" marker. */
 function appendFileOption(
   row: HTMLElement,
-  entry: { path: string; icon?: FileIconInfo; recent?: boolean }
+  entry: { path: string; icon?: FileIconInfo; recent?: boolean; depth?: number }
 ): void {
+  // Inside the tree the folder rows already show where a file lives, so the
+  // path suffix is dropped and the row is indented to sit under its folder.
+  const depth = entry.depth;
+  const inTree = depth !== undefined;
+  if (inTree) row.style.paddingLeft = `${9 + depth * 12 + 15}px`;
   const label = div("menu-file");
   const name = document.createElement("span");
   name.className = "menu-file-name";
@@ -1453,7 +1500,7 @@ function appendFileOption(
   name.title = entry.path;
   label.append(name);
   const dir = dirname(entry.path);
-  if (dir) {
+  if (dir && !inTree) {
     const directory = document.createElement("span");
     directory.className = "menu-file-dir";
     directory.textContent = dir;
@@ -1468,6 +1515,106 @@ function appendFileOption(
       '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2Zm0 1.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Zm0 1.5a.75.75 0 0 1 .75.75v2.44l1.72 1.15a.75.75 0 1 1-.83 1.25L7.5 8.55A.75.75 0 0 1 7.25 8V5.75A.75.75 0 0 1 8 5Z"/></svg>';
     row.append(recent);
   }
+}
+
+/** Folder glyph for a tree row; open when the folder is expanded. */
+function folderIcon(expanded: boolean): HTMLElement {
+  const icon = document.createElement("span");
+  icon.className = `menu-folder-icon${expanded ? " expanded" : ""}`;
+  icon.innerHTML = expanded
+    ? '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" opacity=".85" d="M1.5 3.5A1 1 0 0 1 2.5 2.5h3.4l1.3 1.5h6.3a1 1 0 0 1 1 1V6H1.5V3.5Z"/><path fill="currentColor" opacity=".55" d="M1.5 6.8h13.6l-1.2 6a1 1 0 0 1-1 .8H3.6a1 1 0 0 1-1-.8l-1.1-6Z"/></svg>'
+    : '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" opacity=".85" d="M1.5 3.5A1 1 0 0 1 2.5 2.5h3.4l1.3 1.5h6.3a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-7.5Z"/></svg>';
+  return icon;
+}
+
+/** Chevron for a tree row; points down when the folder is expanded. */
+function chevronIcon(expanded: boolean): HTMLElement {
+  const chevron = document.createElement("span");
+  chevron.className = `menu-chevron${expanded ? " expanded" : ""}`;
+  chevron.innerHTML =
+    '<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path fill="currentColor" d="M6 4.2 10.2 8 6 11.8Z"/></svg>';
+  return chevron;
+}
+
+/** A folder row in the `@` tree: chevron, folder icon, name, file count. */
+function appendDirOption(row: HTMLElement, entry: Extract<MenuEntry, { kind: "dir" }>): void {
+  row.style.paddingLeft = `${9 + entry.depth * 12}px`;
+  row.classList.add("dir-row");
+  row.title = `${entry.path} (${entry.count} ${entry.count === 1 ? "file" : "files"})`;
+  const label = div("menu-file");
+  const name = document.createElement("span");
+  name.className = "menu-file-name";
+  name.textContent = basename(entry.path);
+  label.append(name);
+  row.append(chevronIcon(entry.expanded), folderIcon(entry.expanded), label);
+}
+
+interface TreeNode {
+  name: string;
+  path: string;
+  dirs: Map<string, TreeNode>;
+  files: FileMentionItem[];
+  /** Files in this folder and everything under it. */
+  count: number;
+}
+
+function newTreeNode(name: string, nodePath: string): TreeNode {
+  return { name, path: nodePath, dirs: new Map(), files: [], count: 0 };
+}
+
+/** Build the folder tree from a flat file list; folders sort before files. */
+function buildTree(files: FileMentionItem[]): TreeNode {
+  const root = newTreeNode("", "");
+  for (const file of files) {
+    const parts = file.path.split(/[\\/]/).filter(Boolean);
+    let node = root;
+    node.count += 1;
+    for (let index = 0; index < parts.length - 1; index += 1) {
+      const name = parts[index];
+      let child = node.dirs.get(name);
+      if (!child) {
+        child = newTreeNode(name, parts.slice(0, index + 1).join("/"));
+        node.dirs.set(name, child);
+      }
+      child.count += 1;
+      node = child;
+    }
+    node.files.push(file);
+  }
+  return root;
+}
+
+/**
+ * Flatten the tree into rows, skipping closed folders. Only the top level is
+ * open by default, so the list stays short and the deeper levels are a click
+ * away; whatever the user toggles is remembered in `dirOpenOverrides`.
+ */
+function flattenTree(node: TreeNode, depth: number, out: MenuEntry[]): void {
+  const dirs = [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name));
+  for (const dir of dirs) {
+    const expanded = dirOpenOverrides.get(dir.path) ?? depth === 0;
+    out.push({ kind: "dir", path: dir.path, depth, expanded, count: dir.count });
+    if (expanded) flattenTree(dir, depth + 1, out);
+  }
+  for (const file of [...node.files].sort((a, b) => a.path.localeCompare(b.path))) {
+    out.push({ kind: "file", path: file.path, icon: file.icon, recent: file.recent, depth });
+  }
+}
+
+/** First row a keyboard user should land on: a file if there is one. */
+function firstSelectableIndex(): number {
+  const index = menuEntries.findIndex((entry) => entry.kind !== "dir");
+  return index >= 0 ? index : 0;
+}
+
+/** Next selectable row, skipping folder rows, wrapping around the list. */
+function stepSelectable(from: number, direction: 1 | -1): number {
+  if (!menuEntries.length) return from;
+  for (let step = 1; step <= menuEntries.length; step += 1) {
+    const index = (from + direction * step + menuEntries.length * step) % menuEntries.length;
+    if (menuEntries[index].kind !== "dir") return index;
+  }
+  return from;
 }
 
 function renderMenu(): void {
@@ -1488,6 +1635,9 @@ function renderMenu(): void {
       description.className = "menu-desc";
       description.textContent = entry.description || (entry.builtin ? "" : "PiG command");
       row.append(name, description);
+    } else if (entry.kind === "dir") {
+      row.setAttribute("aria-expanded", String(entry.expanded));
+      appendDirOption(row, entry);
     } else {
       appendFileOption(row, entry);
     }
@@ -1541,9 +1691,28 @@ function showMentionMenu(query: string): void {
   }, 120);
 }
 
+/** Rebuild the rows from the last empty-query response, keeping the selection. */
+function rebuildTree(): void {
+  const previous = menuEntries[menuIndex];
+  const previousPath = previous && previous.kind !== "slash" ? previous.path : undefined;
+  menuEntries = [];
+  flattenTree(buildTree(treeFiles), 0, menuEntries);
+  const kept = previousPath
+    ? menuEntries.findIndex((entry) => entry.kind !== "slash" && entry.path === previousPath)
+    : -1;
+  menuIndex = kept >= 0 ? kept : firstSelectableIndex();
+  renderMenu();
+}
+
 function applyMenuEntry(index: number): void {
   const entry = menuEntries[index];
   if (!entry) return;
+  if (entry.kind === "dir") {
+    // Folders toggle in place; the menu stays open so the tree can be walked.
+    dirOpenOverrides.set(entry.path, !entry.expanded);
+    rebuildTree();
+    return;
+  }
   if (entry.kind === "slash") {
     if (entry.builtin) {
       inputEl.value = "";
@@ -1730,22 +1899,28 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
     case "mention.results":
       ensureFileIconFonts(message.fonts || []);
       if (menuMode === "mention" && message.query === mentionQuery) {
-        menuEntries = message.items.map((item) => ({
-          kind: "file",
-          path: item.path,
-          icon: item.icon,
-          recent: item.recent,
-        }));
-        menuIndex = 0;
-        if (!menuEntries.length) {
-
+        if (!message.items.length) {
           closeMenu();
           break;
         }
-        renderMenu();
+        if (mentionQuery) {
+          // A typed query keeps the host's relevance ranking, which a tree
+          // would destroy: show the best matches flat.
+          menuEntries = message.items.map((item) => ({
+            kind: "file",
+            path: item.path,
+            icon: item.icon,
+            recent: item.recent,
+          }));
+          menuIndex = 0;
+          renderMenu();
+        } else {
+          treeFiles = message.items;
+          rebuildTree();
+        }
         if (menuApplyOnResults) {
           menuApplyOnResults = false;
-          applyMenuEntry(0);
+          applyMenuEntry(firstSelectableIndex());
         }
       }
       break;
@@ -2025,11 +2200,21 @@ inputEl.addEventListener("keydown", (event) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (menuEntries.length) {
-        menuIndex =
-          event.key === "ArrowDown"
-            ? (menuIndex + 1) % menuEntries.length
-            : (menuIndex - 1 + menuEntries.length) % menuEntries.length;
+        menuIndex = stepSelectable(menuIndex, event.key === "ArrowDown" ? 1 : -1);
         renderMenu();
+      }
+      return;
+    }
+    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      // Expand or collapse a folder row without leaving the keyboard.
+      const entry = menuEntries[menuIndex];
+      if (entry?.kind === "dir") {
+        event.preventDefault();
+        const expand = event.key === "ArrowRight";
+        if (expand !== entry.expanded) {
+          dirOpenOverrides.set(entry.path, expand);
+          rebuildTree();
+        }
       }
       return;
     }

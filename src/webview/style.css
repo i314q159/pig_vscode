@@ -1242,11 +1242,10 @@ body {
   animation: rise-in 180ms var(--pig-ease) both;
 }
 
-/* The automatic chip follows the editor; dashed so it reads as "standby"
-   context rather than something the user pinned. */
+/* The automatic chip follows the editor; the pin icon already says it was not
+   attached by hand, so it reads like any other chip. */
 .context-chip.auto {
-  border-style: dashed;
-  opacity: 0.85;
+  border-style: solid;
 }
 
 .chip-pin {
@@ -1746,6 +1745,41 @@ body {
   margin-left: auto;
   color: var(--pig-muted);
   opacity: 0.7;
+}
+
+/* Folder rows in the `@` tree: chevron, folder glyph, name. Indentation comes
+   from the inline padding-left the row sets from its depth. */
+.menu-row.dir-row {
+  gap: 5px;
+  font-weight: 600;
+}
+
+.menu-row.dir-row .menu-file-name {
+  font-weight: 600;
+}
+
+.menu-chevron {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  color: var(--vscode-descriptionForeground, var(--pig-muted));
+  opacity: 0.8;
+  transition: transform 120ms var(--pig-ease);
+}
+
+.menu-chevron.expanded {
+  transform: rotate(90deg);
+}
+
+.menu-folder-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  color: var(--vscode-descriptionForeground, var(--pig-muted));
 }
 
 .menu-desc {

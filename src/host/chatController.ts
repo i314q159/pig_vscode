@@ -2485,7 +2485,10 @@ export class ChatController {
     });
     const icons = this.ensureFileIconTheme();
     if (icons) await icons.ensureLoaded().catch(() => undefined);
-    const items = scored.slice(0, 50).map((entry) => {
+    // An empty query builds the folder tree, so it needs the whole workspace
+    // rather than the best 50 matches; a query keeps the relevance ranking.
+    const limit = needle ? 50 : 2000;
+    const items = scored.slice(0, limit).map((entry) => {
       const icon = icons?.iconFor(entry.path);
       return {
         path: entry.path,
