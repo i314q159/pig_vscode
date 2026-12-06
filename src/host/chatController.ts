@@ -150,6 +150,7 @@ export class ChatController {
     usage: { ...DEFAULT_USAGE },
     showThinking: true,
     autoScroll: true,
+    autoContext: true,
   };
 
   private currentAssistant?: {
@@ -716,7 +717,9 @@ export class ChatController {
    */
   private postAutoContext(force = false): void {
     if (!this.viewVisible || !this.webview) return;
-    const context = this.currentAutoContext();
+    // Auto Mode off: the composer stops mirroring the editor, so the chip goes
+    // away until the user turns it back on.
+    const context = this.state.autoContext ? this.currentAutoContext() : undefined;
     // The selection text is part of the signature so an edit inside the
     // selected range refreshes the chip instead of sending stale text.
     const signature = context
@@ -835,6 +838,15 @@ export class ChatController {
         return;
       case "setThinking":
         await this.applyThinking(message.level);
+        return;
+      case "setAutoContext":
+        this.updateState({ autoContext: message.enabled });
+        // The chip itself is owned here, so push the new state (or its removal)
+        // instead of waiting for the next editor event.
+        this.postAutoContext(true);
+        return;
+      case "setShowThinking":
+        this.updateState({ showThinking: message.enabled });
         return;
       case "respond":
         this.answerRequest(message.id, message);
@@ -2490,9 +2502,15 @@ export class ChatController {
   }
 
   private updateState(patch: Partial<UiState>): void {
-    Object.assign(this.state, patch);
-    this.post({ t: "state.patch", patch });
-    if (patch.status !== undefined) this.updateStatusBar();
+    const next: Partial<UiState> = { ...patch };
+    // The elapsed-time indicator belongs to the run, so its clock starts with
+    // the first streaming status and clears as soon as the run is over.
+    if (next.status !== undefined && next.status !== this.state.status && !("runStartedAt" in next)) {
+      next.runStartedAt = next.status === "streaming" ? Date.now() : undefined;
+    }
+    Object.assign(this.state, next);
+    this.post({ t: "state.patch", patch: next });
+    if (next.status !== undefined) this.updateStatusBar();
   }
 
   private updateStatusBar(): void {

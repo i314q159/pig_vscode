@@ -149,6 +149,10 @@ export interface UiState {
   extensionStatus?: string;
   showThinking: boolean;
   autoScroll: boolean;
+  /** Whether the composer mirrors the active editor in its automatic chip. */
+  autoContext: boolean;
+  /** Wall-clock start of the current run; drives the "Working · 2m 15s" timer. */
+  runStartedAt?: number;
   error?: string;
 }
 
@@ -270,6 +274,8 @@ export type WebviewMessage =
   | { t: "pickModel" }
   | { t: "setModel"; provider: string; id: string }
   | { t: "setThinking"; level: string }
+  | { t: "setAutoContext"; enabled: boolean }
+  | { t: "setShowThinking"; enabled: boolean }
   | { t: "respond"; id: string; value?: string; confirmed?: boolean; cancelled?: boolean }
   | { t: "openFile"; path: string; search?: string }
   | { t: "pickFiles" }
