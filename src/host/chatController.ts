@@ -685,30 +685,20 @@ export class ChatController {
   }
 
   /**
-   * The automatic chip mirrors the editor: the mouse selection when there is
-   * one, the whole file otherwise. The selection is the more specific context,
-   * so it wins over the file.
+   * The automatic chip mirrors the mouse selection only: no selection, no chip.
+   * Attaching a whole file is always an explicit choice by the user.
    */
   private currentAutoContext(): ChatContext | undefined {
     try {
       const editor = this.contextEditor();
       if (!editor || editor.document.isClosed) return undefined;
       if (editor.document.uri.scheme !== "file") return undefined;
-      return this.selectionContext(editor) ?? this.fileContext(editor);
+      return this.selectionContext(editor);
     } catch {
       // Editors can be disposed between the event and this read; the next
       // event picks up the new state.
       return undefined;
     }
-  }
-
-  private fileContext(editor: vscode.TextEditor): ChatContext | undefined {
-    if (editor.document.uri.scheme !== "file") return undefined;
-    return {
-      kind: "file",
-      path: vscode.workspace.asRelativePath(editor.document.uri, false),
-      languageId: editor.document.languageId,
-    };
   }
 
   private scheduleAutoContext(): void {
@@ -791,8 +781,8 @@ export class ChatController {
         this.onWebviewReady();
         return;
       case "send":
-        // The automatic chip mirrors the editor, not the last message: bring it
-        // straight back so the composer never sits empty of context.
+        // The automatic chip mirrors the selection, not the last message:
+        // bring it back if the editor still has one.
         this.postAutoContext(true);
         await this.sendPrompt(
           message.text,

@@ -93,7 +93,7 @@ const liveBlocks = new Map<string, Map<number, AssistantBlock>>();
 const openToolState = new Map<string, boolean>();
 const openThinkingState = new Map<string, boolean>();
 let contexts: ChatContext[] = Array.isArray(savedState.contexts) ? savedState.contexts : [];
-/** The host's single automatic chip: the editor selection, else the open file. */
+/** The host's single automatic chip: the text selected in the editor. */
 let autoContext: ChatContext | undefined;
 let autoIcon: FileIconInfo | undefined;
 /** The exact automatic context the user dismissed; a new one shows again. */
@@ -1019,7 +1019,7 @@ function renderContexts(): void {
   for (const { context, auto } of chips) {
     const chip = div(`context-chip${auto ? " auto" : ""}`);
     chip.dataset.contextKey = contextKey(context);
-    if (auto) chip.title = "Follows the editor: selected lines win over the whole file";
+    if (auto) chip.title = "Follows the selection in the editor";
     if (context.kind === "selection") {
       // A pinned excerpt rather than the whole file; the line range in the
       // label says which lines.
