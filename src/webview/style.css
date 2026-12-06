@@ -1129,8 +1129,100 @@ body {
 .contexts {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 5px;
   margin-bottom: 6px;
+}
+
+/* Claude-style add button in the composer toolbar: a quiet round "+" that
+   opens a small popup above it. */
+.add-context {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.add-button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--pig-muted);
+  cursor: pointer;
+  transition: background 120ms var(--pig-ease), color 120ms var(--pig-ease);
+}
+
+.add-button:hover,
+.add-button[aria-expanded="true"] {
+  background: var(--pig-surface-strong);
+  color: var(--vscode-foreground, inherit);
+}
+
+.add-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--vscode-focusBorder);
+}
+
+.add-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 46;
+  display: flex;
+  flex-direction: column;
+  min-width: 210px;
+  padding: 4px;
+  border: 1px solid var(--pig-border);
+  border-radius: 12px;
+  background: var(--vscode-dropdown-background, var(--vscode-input-background, #2b2b2b));
+  box-shadow: var(--pig-shadow-pop);
+  transform-origin: bottom left;
+  animation: pop-in 160ms var(--pig-ease) both;
+}
+
+.add-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 7px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--vscode-foreground, inherit);
+  font-family: var(--vscode-font-family);
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.add-menu-item:hover,
+.add-menu-item:focus-visible {
+  background: var(--vscode-list-hoverBackground, var(--pig-surface-strong));
+  outline: none;
+}
+
+.add-menu-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  color: var(--pig-muted);
+}
+
+.add-menu-label {
+  flex: 0 0 auto;
+}
+
+.add-menu-hint {
+  margin-left: auto;
+  padding-left: 10px;
+  color: var(--pig-muted);
+  font-size: 10.5px;
 }
 
 .context-chip {
@@ -1146,9 +1238,33 @@ body {
   animation: rise-in 180ms var(--pig-ease) both;
 }
 
+/* The automatic chip follows the editor; dashed so it reads as "standby"
+   context rather than something the user pinned. */
 .context-chip.auto {
   border-style: dashed;
   opacity: 0.85;
+}
+
+.chip-pin {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  opacity: 0.55;
+}
+
+.context-chip.flash {
+  animation: context-flash 520ms var(--pig-ease);
+}
+
+@keyframes context-flash {
+  0% {
+    border-color: var(--vscode-focusBorder);
+    background: var(--vscode-list-hoverBackground, var(--pig-surface-strong));
+  }
+  100% {
+    border-color: var(--pig-border);
+    background: var(--pig-surface);
+  }
 }
 
 .chip-file-icon {
@@ -1255,14 +1371,6 @@ body {
 
 .picker.thinking-pick {
   max-width: 96px;
-}
-
-.picker.attach-pick {
-  flex: 0 0 auto;
-}
-
-.attach-pick .picker-menu {
-  min-width: 172px;
 }
 
 .picker-trigger {
@@ -1423,7 +1531,6 @@ body {
   transition: opacity 160ms var(--pig-ease);
 }
 
-.attach-button,
 .send-button {
   display: grid;
   place-items: center;
@@ -1439,18 +1546,15 @@ body {
     transform 180ms var(--pig-ease-spring), box-shadow 160ms var(--pig-ease);
 }
 
-.attach-button:hover,
 .send-button:hover {
   background: var(--pig-surface-strong);
   color: var(--vscode-foreground, inherit);
 }
 
-.attach-button:active,
 .send-button:active {
   transform: scale(0.92);
 }
 
-.attach-button:focus-visible,
 .send-button:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--vscode-focusBorder);
@@ -1612,12 +1716,41 @@ body {
   font-weight: 600;
 }
 
-.menu-name.file {
+.menu-file {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.menu-file-name {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   font-weight: 400;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-file-dir {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 10px;
+  opacity: 0.55;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-recent {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-left: auto;
+  color: var(--pig-muted);
+  opacity: 0.7;
 }
 
 .menu-desc {

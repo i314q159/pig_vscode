@@ -44,6 +44,9 @@ const emptyEl = document.getElementById("empty") as HTMLElement;
 const jumpEl = document.getElementById("jump") as HTMLButtonElement;
 const composerEl = document.getElementById("composer") as HTMLElement;
 const contextsEl = document.getElementById("contexts") as HTMLElement;
+const addContextEl = document.getElementById("addContext") as HTMLElement | null;
+const addButtonEl = document.getElementById("addButton") as HTMLButtonElement | null;
+const addMenuEl = document.getElementById("addMenu") as HTMLElement | null;
 
 const imagesEl = document.getElementById("images") as HTMLElement | null;
 const sessionPanelEl = document.getElementById("sessionPanel") as HTMLElement | null;
@@ -55,10 +58,6 @@ const inputPlaceholderEl = document.getElementById("inputPlaceholder") as HTMLEl
 const sendBtn = document.getElementById("send") as HTMLButtonElement;
 const sendIcon = document.getElementById("sendIcon") as HTMLElement;
 const stopIcon = document.getElementById("stopIcon") as HTMLElement;
-const attachBtn = document.getElementById("attach") as HTMLButtonElement;
-const attachPickerEl = document.getElementById("attachPicker") as HTMLElement;
-const attachLabelEl = document.getElementById("attachLabel") as HTMLElement;
-const attachMenuEl = document.getElementById("attachMenu") as HTMLElement;
 const newChatBtn = document.getElementById("newChat") as HTMLButtonElement;
 const historyBtn = document.getElementById("history") as HTMLButtonElement;
 const settingsBtn = document.getElementById("settings") as HTMLButtonElement;
@@ -93,11 +92,12 @@ const elementById = new Map<string, HTMLElement>();
 const liveBlocks = new Map<string, Map<number, AssistantBlock>>();
 const openToolState = new Map<string, boolean>();
 const openThinkingState = new Map<string, boolean>();
-let contexts: ChatContext[] = Array.isArray(savedState.contexts)
-  ? // The automatic chip belongs to the host: it is re-sent once the webview is
-    // ready, so a chip restored from an older editor state is always stale.
-    savedState.contexts.filter((context) => !context.auto)
-  : [];
+let contexts: ChatContext[] = Array.isArray(savedState.contexts) ? savedState.contexts : [];
+/** The host's single automatic chip: the editor selection, else the open file. */
+let autoContext: ChatContext | undefined;
+let autoIcon: FileIconInfo | undefined;
+/** The exact automatic context the user dismissed; a new one shows again. */
+let autoDismissedKey: string | undefined;
 let images: ChatImage[] = [];
 let restoredScroll = false;
 let stateSaveTimer: number | undefined;
@@ -106,7 +106,7 @@ let menuMode: "slash" | "mention" | null = null;
 let menuIndex = 0;
 type MenuEntry =
   | { kind: "slash"; name: string; description?: string; builtin?: boolean }
-  | { kind: "file"; path: string; icon?: FileIconInfo };
+  | { kind: "file"; path: string; icon?: FileIconInfo; recent?: boolean };
 let menuEntries: MenuEntry[] = [];
 
 let menuApplyOnResults = false;
@@ -149,9 +149,7 @@ function saveWebviewState(debounce = false): void {
   }
   vscode.setState({
     draft: inputEl.value,
-    // The automatic chip is re-sent by the host on reload; persisting it would
-    // freeze a stale editor state (and its selection text) into webview state.
-    contexts: contexts.filter((context) => !context.auto),
+    contexts: contexts.slice(),
     scrollTop: messagesEl.scrollTop,
     pinnedToBottom: isNearBottom(),
   });
@@ -174,6 +172,12 @@ function formatDuration(ms: number | undefined): string {
 function basename(filePath: string): string {
   const parts = filePath.split(/[\\/]/);
   return parts[parts.length - 1] || filePath;
+}
+
+function dirname(filePath: string): string {
+  const parts = filePath.split(/[\\/]/);
+  parts.pop();
+  return parts.join("/");
 }
 
 function truncate(value: string, max: number): string {
@@ -923,9 +927,7 @@ function queuedCount(): number {
 }
 
 function hasAttachedContext(): boolean {
-  // The automatic chip only mirrors the editor; it must not make an otherwise
-  // empty composer look ready to send.
-  return contexts.some((context) => !context.auto);
+  return contexts.length > 0;
 }
 
 function hasComposerContent(): boolean {
@@ -1007,15 +1009,31 @@ function applyStatePatch(patch: Partial<UiState>): void {
   }
 }
 
+/** Repaint the context chips above the composer. */
 function renderContexts(): void {
-  contextsEl.innerHTML = "";
-  contextsEl.classList.toggle("hidden", contexts.length === 0);
-  contexts.forEach((context, index) => {
-    const chip = div(`context-chip${context.auto ? " auto" : ""}`);
-    if (context.auto) chip.title = "Follows the file you are editing";
+  for (const previous of Array.from(contextsEl.querySelectorAll(".context-chip"))) previous.remove();
+  const chips: Array<{ context: ChatContext; auto: boolean }> = [];
+  const automatic = visibleAutoContext();
+  if (automatic) chips.push({ context: automatic, auto: true });
+  for (const context of contexts) chips.push({ context, auto: false });
+  for (const { context, auto } of chips) {
+    const chip = div(`context-chip${auto ? " auto" : ""}`);
+    chip.dataset.contextKey = contextKey(context);
+    if (auto) chip.title = "Follows the editor: selected lines win over the whole file";
+    if (context.kind === "selection") {
+      // A pinned excerpt rather than the whole file; the line range in the
+      // label says which lines.
+      chip.classList.add("selection");
+      const pin = document.createElement("span");
+      pin.className = "chip-pin";
+      pin.title = "Selected lines";
+      pin.innerHTML =
+        '<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path fill="currentColor" d="M11.4 1.8a.8.8 0 0 1 1.1 0l1.7 1.7a.8.8 0 0 1 0 1.1l-2.2 2.2.2 3.1a.8.8 0 0 1-1.4.6L7.6 7.3l-3.2 3.2a.8.8 0 0 1-1-1.2l3.2-3.2L3.4 3a.8.8 0 0 1 .6-1.4l3.1.2 2.2-2.2Z"/></svg>';
+      chip.append(pin);
+    }
     const icon = fileIcon({
       path: context.path,
-      icon: contextIcons.get(contextIconKey(context)),
+      icon: auto ? autoIcon : contextIcons.get(contextIconKey(context)),
     });
     icon.classList.add("chip-file-icon");
     const label = document.createElement("span");
@@ -1036,14 +1054,20 @@ function renderContexts(): void {
     remove.type = "button";
     remove.className = "context-remove";
     remove.textContent = "×";
-    remove.title = context.auto ? "Dismiss for this file" : "Remove";
+    remove.title = auto ? "Dismiss automatic context" : "Remove";
     remove.addEventListener("click", () => {
-      // The automatic chip is owned by the host: dismissing it keeps it hidden
-      // until the editor moves on, while removing a pinned chip asks the host
-      // to re-check whether the automatic chip should come back.
-      if (context.auto) vscode.postMessage({ t: "dismissAutoContext", path: context.path });
-      else vscode.postMessage({ t: "refreshAutoContext" });
-      contexts.splice(index, 1);
+      if (auto) {
+        // Hide exactly this editor context; switching files or making another
+        // selection brings the automatic chip back.
+        autoDismissedKey = contextKey(context);
+        autoContext = undefined;
+        autoIcon = undefined;
+        renderContexts();
+        inputEl.focus();
+        return;
+      }
+      const key = contextKey(context);
+      contexts = contexts.filter((existing) => contextKey(existing) !== key);
       if (!contexts.some((existing) => contextIconKey(existing) === contextIconKey(context))) {
         contextIcons.delete(contextIconKey(context));
       }
@@ -1053,7 +1077,7 @@ function renderContexts(): void {
     });
     chip.append(icon, label, remove);
     contextsEl.appendChild(chip);
-  });
+  }
   updateSendState();
 }
 
@@ -1063,54 +1087,81 @@ function contextIconKey(context: ChatContext): string {
   return context.path.toLowerCase();
 }
 
-function addContext(context: ChatContext, icon?: FileIconInfo): void {
-  if (icon) contextIcons.set(contextIconKey(context), icon);
-  const pathKey = context.path.toLowerCase();
-  if (context.auto) {
-    // The automatic chip mirrors the editor, so there is exactly one of them.
-    // A chip the user pinned for the same file wins: the auto chip would only
-    // duplicate it.
-    contexts = contexts.filter((existing) => !existing.auto);
-    if (contexts.some((existing) => context.path.toLowerCase() === pathKey)) {
-      renderContexts();
-      saveWebviewState();
-      return;
-    }
-  } else {
-    // Pinned chips take precedence over the automatic one for the same file,
-    // and a file contributes at most one pinned chip: the whole file and a
-    // selection from that file are mutually exclusive.
-    contexts = contexts.filter(
-      (existing) =>
-        !(
-          existing.path.toLowerCase() === pathKey &&
-          (existing.auto || existing.kind !== context.kind)
-        )
-    );
-  }
+function flashContextChip(context: ChatContext): void {
   const key = contextKey(context);
-  if (contexts.some((existing) => contextKey(existing) === key)) {
+  const chip = Array.from(contextsEl.querySelectorAll<HTMLElement>(".context-chip")).find(
+    (candidate) => candidate.dataset.contextKey === key
+  );
+  if (!chip) return;
+  chip.classList.remove("flash");
+  void chip.offsetWidth;
+  chip.classList.add("flash");
+  window.setTimeout(() => chip.classList.remove("flash"), 600);
+}
+
+/** Mirror the host's single automatic chip: selection first, then the file. */
+function applyAutoContext(context: ChatContext | undefined, icon?: FileIconInfo): void {
+  if (!context) {
+    autoContext = undefined;
+    autoIcon = undefined;
+    // The editor moved on; allow the same context to show again if it returns.
+    autoDismissedKey = undefined;
     renderContexts();
-    saveWebviewState();
     return;
   }
-  // The automatic chip is the composer's primary context; keep it leftmost.
-  if (context.auto) contexts.unshift(context);
-  else contexts.push(context);
+  const key = contextKey(context);
+  autoIcon = icon;
+  if (autoDismissedKey && autoDismissedKey !== key) autoDismissedKey = undefined;
+  if (autoDismissedKey === key) {
+    // Still the exact context the user dismissed; keep it hidden.
+    autoContext = undefined;
+    renderContexts();
+    return;
+  }
+  autoContext = context;
+  renderContexts();
+}
+
+function addContext(context: ChatContext, icon?: FileIconInfo): void {
+  if (icon) contextIcons.set(contextIconKey(context), icon);
+  const key = contextKey(context);
+  const existingIndex = contexts.findIndex((existing) => contextKey(existing) === key);
+  if (existingIndex >= 0) {
+    // Already attached: point at the chip instead of quietly doing nothing.
+    flashContextChip(contexts[existingIndex]);
+    return;
+  }
+  // A file contributes at most one chip: attaching the whole file replaces a
+  // selection from it, and attaching another selection replaces the previous
+  // range.
+  const pathKey = context.path.toLowerCase();
+  contexts = contexts.filter((existing) => existing.path.toLowerCase() !== pathKey);
+  contexts.push(context);
   renderContexts();
   saveWebviewState();
 }
 
-/** The host's single automatic chip: replace it, or drop it when the editor closed. */
-function applyAutoContext(context: ChatContext | undefined, icon?: FileIconInfo): void {
-  if (context) {
-    addContext({ ...context, auto: true }, icon);
-    return;
-  }
-  if (!contexts.some((existing) => existing.auto)) return;
-  contexts = contexts.filter((existing) => !existing.auto);
-  renderContexts();
-  saveWebviewState();
+/** The automatic chip to show; a manual chip for the same file replaces it. */
+function visibleAutoContext(): ChatContext | undefined {
+  if (!autoContext) return undefined;
+  const pathKey = autoContext.path.toLowerCase();
+  if (contexts.some((existing) => existing.path.toLowerCase() === pathKey)) return undefined;
+  return autoContext;
+}
+
+/**
+ * The automatic editor chip that should ride along with this message, or
+ * undefined. A builtin slash command or a shell escape stays a command unless
+ * the user pinned context by hand.
+ */
+function autoContextForSend(text: string): ChatContext | undefined {
+  const automatic = visibleAutoContext();
+  if (!automatic) return undefined;
+  const trimmed = text.trim();
+  const slash = /^\/(\S+)/.exec(trimmed);
+  const builtin = slash ? BUILTIN_COMMANDS.some((command) => command.name === slash[1]) : false;
+  if (!contexts.length && (builtin || trimmed.startsWith("!"))) return undefined;
+  return automatic;
 }
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -1389,6 +1440,35 @@ function fileIcon(entry: { path: string; icon?: FileIconInfo }): HTMLElement {
   return icon;
 }
 
+/** File icon, basename, muted directory and the "recently opened" marker. */
+function appendFileOption(
+  row: HTMLElement,
+  entry: { path: string; icon?: FileIconInfo; recent?: boolean }
+): void {
+  const label = div("menu-file");
+  const name = document.createElement("span");
+  name.className = "menu-file-name";
+  name.textContent = basename(entry.path);
+  name.title = entry.path;
+  label.append(name);
+  const dir = dirname(entry.path);
+  if (dir) {
+    const directory = document.createElement("span");
+    directory.className = "menu-file-dir";
+    directory.textContent = dir;
+    label.append(directory);
+  }
+  row.append(fileIcon(entry), label);
+  if (entry.recent) {
+    const recent = document.createElement("span");
+    recent.className = "menu-recent";
+    recent.title = "Recently opened";
+    recent.innerHTML =
+      '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2Zm0 1.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Zm0 1.5a.75.75 0 0 1 .75.75v2.44l1.72 1.15a.75.75 0 1 1-.83 1.25L7.5 8.55A.75.75 0 0 1 7.25 8V5.75A.75.75 0 0 1 8 5Z"/></svg>';
+    row.append(recent);
+  }
+}
+
 function renderMenu(): void {
   menuEl.innerHTML = "";
   if (!menuMode || !menuEntries.length) {
@@ -1408,10 +1488,7 @@ function renderMenu(): void {
       description.textContent = entry.description || (entry.builtin ? "" : "PiG command");
       row.append(name, description);
     } else {
-      const name = document.createElement("span");
-      name.className = "menu-name file";
-      name.textContent = entry.path;
-      row.append(fileIcon(entry), name);
+      appendFileOption(row, entry);
     }
     row.addEventListener("mousedown", (event) => event.preventDefault());
     row.addEventListener("click", () => applyMenuEntry(index));
@@ -1540,13 +1617,15 @@ function updateMenusFromInput(): void {
 function flushComposer(target: "send" | "sendNow"): void {
   const value = inputEl.value;
   // Ctrl+Enter on an empty composer still flushes the queue while a run is
-  // active; plain Enter only queues once there is something to send.
+  // active; plain Enter only queues once there is something to send. The
+  // automatic editor chip alone never makes an empty composer sendable.
   const sendsQueue = target === "sendNow" && ui.status === "streaming" && queuedCount() > 0;
   if (!value.trim() && !hasAttachedContext() && images.length === 0 && !sendsQueue) return;
   vscode.postMessage({
     t: target,
     text: value,
     contexts: contexts.slice(),
+    autoContext: autoContextForSend(value),
     images: images.slice(),
   });
   inputEl.value = "";
@@ -1648,9 +1727,14 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
       inputEl.focus();
       break;
     case "mention.results":
+      ensureFileIconFonts(message.fonts || []);
       if (menuMode === "mention" && message.query === mentionQuery) {
-        ensureFileIconFonts(message.fonts || []);
-        menuEntries = message.items.map((item) => ({ kind: "file", path: item.path, icon: item.icon }));
+        menuEntries = message.items.map((item) => ({
+          kind: "file",
+          path: item.path,
+          icon: item.icon,
+          recent: item.recent,
+        }));
         menuIndex = 0;
         if (!menuEntries.length) {
 
@@ -1669,7 +1753,7 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
       break;
     case "context.add":
       ensureFileIconFonts(message.fonts || []);
-      addContext({ ...message.context, auto: false }, message.icon);
+      addContext(message.context, message.icon);
       inputEl.focus();
       break;
     case "context.auto":
@@ -1889,6 +1973,12 @@ document.addEventListener("click", (event) => {
 document.addEventListener("keydown", (event) => {
   // The composer and pickers handle their own Escape first and preventDefault.
   if (event.key !== "Escape" || event.defaultPrevented) return;
+  if (addMenuEl && !addMenuEl.classList.contains("hidden")) {
+    event.preventDefault();
+    closeAddMenu();
+    inputEl.focus();
+    return;
+  }
   if (sessionPanelEl && !sessionPanelEl.classList.contains("hidden")) {
     event.preventDefault();
     closeSessionPanel();
@@ -1901,6 +1991,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 inputEl.addEventListener("input", () => {
+  closeAddMenu();
   autoResize();
   updateMenusFromInput();
   updateSendState();
@@ -1993,23 +2084,126 @@ const thinkingPicker = new Picker(
   }
 );
 
-const ATTACH_OPTIONS: PickerOption[] = [
-  { value: "file", label: "Current file", title: "Attach the file open in the active editor" },
-  { value: "selection", label: "Current selection", title: "Attach the text selected in the editor" },
-  { value: "browse", label: "Choose files…", title: "Pick files from disk" },
+/**
+ * The "+" in the composer toolbar mirrors Claude Code's add menu: "Attach
+ * file" opens the OS file dialog, "Mention file" types "@" into the composer
+ * and opens the same file picker as the keyboard shortcut.
+ */
+interface AddAction {
+  id: string;
+  label: string;
+  hint: string;
+  icon: string;
+  run: () => void;
+}
+
+const ADD_ACTIONS: AddAction[] = [
+  {
+    id: "upload",
+    label: "Attach file",
+    hint: "From your computer",
+    icon: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 13v2.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5V13"/><path d="M10 3v9.5M6.2 7.3 10 3.5l3.8 3.8"/></svg>',
+    run: () => vscode.postMessage({ t: "pickFiles" }),
+  },
+  {
+    id: "mention",
+    label: "Mention file",
+    hint: "From this project",
+    icon: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 3.5H6.5A2.5 2.5 0 0 0 4 6v8a2.5 2.5 0 0 0 2.5 2.5h7A2.5 2.5 0 0 0 16 14V6a2.5 2.5 0 0 0-2.5-2.5Z"/><path d="M7.5 7.5h5M7.5 10.5h5M7.5 13.5h2.5"/></svg>',
+    run: () => insertMention(),
+  },
 ];
 
-const attachPicker = new Picker(attachPickerEl, attachBtn, attachLabelEl, attachMenuEl, (value) => {
+function closeAddMenu(): void {
+  if (!addMenuEl) return;
+  addMenuEl.classList.add("hidden");
+  addMenuEl.innerHTML = "";
+  addButtonEl?.setAttribute("aria-expanded", "false");
+}
 
-  attachPicker.setOptions(ATTACH_OPTIONS, "");
-  if (value === "browse") {
-    vscode.postMessage({ t: "pickFiles" });
-  } else {
-    vscode.postMessage({ t: "attachActive", target: value === "selection" ? "selection" : "file" });
+function openAddMenu(): void {
+  if (!addMenuEl) return;
+  closeAllPickers();
+  closeMenu();
+  addMenuEl.innerHTML = "";
+  for (const action of ADD_ACTIONS) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "add-menu-item";
+    row.title = action.hint;
+    row.setAttribute("role", "menuitem");
+    const icon = document.createElement("span");
+    icon.className = "add-menu-icon";
+    icon.innerHTML = action.icon;
+    const label = document.createElement("span");
+    label.className = "add-menu-label";
+    label.textContent = action.label;
+    const hint = document.createElement("span");
+    hint.className = "add-menu-hint";
+    hint.textContent = action.hint;
+    row.append(icon, label, hint);
+    // mousedown would blur the composer before the action can type into it.
+    row.addEventListener("mousedown", (event) => event.preventDefault());
+    row.addEventListener("click", (event) => {
+      event.stopPropagation();
+      closeAddMenu();
+      action.run();
+    });
+    addMenuEl.appendChild(row);
+  }
+  addMenuEl.classList.remove("hidden");
+  addButtonEl?.setAttribute("aria-expanded", "true");
+}
+
+/** Type "@" at the caret and open the same picker as typing it by hand. */
+function insertMention(): void {
+  const focused = document.activeElement === inputEl;
+  const start = focused ? inputEl.selectionStart ?? inputEl.value.length : inputEl.value.length;
+  const end = focused ? inputEl.selectionEnd ?? start : start;
+  const value = inputEl.value;
+  const before = value.slice(0, start);
+  // Already typing an @ query: just reopen the picker instead of "@@".
+  const tokenStart =
+    Math.max(before.lastIndexOf(" "), before.lastIndexOf("\n"), before.lastIndexOf("(")) + 1;
+  if (!before.slice(tokenStart).startsWith("@")) {
+    const insert = before && !/[\s(]$/.test(before) ? " @" : "@";
+    inputEl.value = `${before}${insert}${value.slice(end)}`;
+    const position = start + insert.length;
+    inputEl.setSelectionRange(position, position);
+    autoResize();
+    updateSendState();
+    saveWebviewState();
+  }
+  inputEl.focus();
+  updateMenusFromInput();
+}
+
+addButtonEl?.addEventListener("mousedown", (event) => event.preventDefault());
+addButtonEl?.addEventListener("click", (event) => {
+  event.stopPropagation();
+  if (!addMenuEl || addMenuEl.classList.contains("hidden")) openAddMenu();
+  else {
+    closeAddMenu();
+    inputEl.focus();
   }
 });
-attachPicker.setOptions(ATTACH_OPTIONS, "");
-renderImages();
+
+addMenuEl?.addEventListener("keydown", (event) => {
+  const rows = Array.from(addMenuEl.querySelectorAll<HTMLButtonElement>(".add-menu-item"));
+  const index = rows.indexOf(document.activeElement as HTMLButtonElement);
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeAddMenu();
+    inputEl.focus();
+    return;
+  }
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (!rows.length) return;
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    rows[(index + step + rows.length) % rows.length]?.focus();
+  }
+});
 
 messagesEl.addEventListener("scroll", () => {
   updateJumpButton();
@@ -2063,7 +2257,9 @@ listEl.addEventListener("click", (event) => {
 
 document.addEventListener("click", (event) => {
   closeAllPickers();
-  if (!composerEl.contains(event.target as Node)) closeMenu();
+  const target = event.target as Node;
+  if (!addContextEl?.contains(target)) closeAddMenu();
+  if (!composerEl.contains(target)) closeMenu();
 });
 
 inputEl.value = savedState.draft || "";

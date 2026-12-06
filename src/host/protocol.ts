@@ -159,14 +159,12 @@ export interface ChatContext {
   startLine?: number;
   endLine?: number;
   languageId?: string;
-
-  auto?: boolean;
 }
 
 /**
  * Identity of a context chip: one file, and either the whole file or a line
  * range from it. The host and the webview share it so both sides agree on
- * which automatic chip is already on screen.
+ * whether a chip is already on screen.
  */
 export function contextKey(context: ChatContext): string {
   return `${context.kind}|${context.path}|${context.startLine ?? ""}|${context.endLine ?? ""}`;
@@ -202,6 +200,8 @@ export interface FileIconFont {
 export interface FileMentionItem {
   path: string;
   icon?: FileIconInfo;
+  /** The file was opened recently; the picker gives it priority and tags it. */
+  recent?: boolean;
 }
 
 export type HostMessage =
@@ -223,9 +223,19 @@ export type HostMessage =
   | { t: "toast"; level: "info" | "warning" | "error" | "success"; message: string }
   | { t: "insertText"; text: string }
   | { t: "focusComposer" }
-  | { t: "mention.results"; query: string; items: FileMentionItem[]; fonts?: FileIconFont[] }
+  | {
+      t: "mention.results";
+      query: string;
+      items: FileMentionItem[];
+      fonts?: FileIconFont[];
+    }
   | { t: "context.add"; context: ChatContext; icon?: FileIconInfo; fonts?: FileIconFont[] }
-  | { t: "context.auto"; context?: ChatContext; icon?: FileIconInfo; fonts?: FileIconFont[] }
+  | {
+      t: "context.auto";
+      context?: ChatContext;
+      icon?: FileIconInfo;
+      fonts?: FileIconFont[];
+    }
   | { t: "contexts.clear" }
   | { t: "fileIcons.fonts"; fonts: FileIconFont[] }
   | { t: "image.add"; image: ChatImage }
@@ -238,6 +248,7 @@ export type WebviewMessage =
       t: "send";
       text: string;
       contexts?: ChatContext[];
+      autoContext?: ChatContext;
       images?: ChatImage[];
     }
   | { t: "clearQueue" }
@@ -246,6 +257,7 @@ export type WebviewMessage =
       t: "sendNow";
       text: string;
       contexts?: ChatContext[];
+      autoContext?: ChatContext;
       images?: ChatImage[];
     }
   | { t: "stop" }
@@ -261,9 +273,6 @@ export type WebviewMessage =
   | { t: "respond"; id: string; value?: string; confirmed?: boolean; cancelled?: boolean }
   | { t: "openFile"; path: string; search?: string }
   | { t: "pickFiles" }
-  | { t: "attachActive"; target: "file" | "selection" }
-  | { t: "dismissAutoContext"; path: string }
-  | { t: "refreshAutoContext" }
   | { t: "attachFiles"; paths?: string[]; files?: DroppedFile[]; fallbackText?: string }
   | { t: "searchFiles"; query: string }
   | { t: "command"; name: string; arg?: string }

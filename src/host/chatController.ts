@@ -164,13 +164,13 @@ export class ChatController {
   private fileIcons?: FileIconTheme;
   private extensionStatus = new Map<string, string>();
   private viewVisible = false;
-  private autoSelectionTimer?: NodeJS.Timeout;
-  /** The automatic chip the webview is currently showing ("" when none). */
-  private autoContextKey?: string;
-  /** File the user dismissed by hand; keep it hidden while they work in it. */
-  private dismissedAutoPath?: string;
-  /** Last editor the composer followed, for when focus leaves the editor grid. */
+  /** Last editor the user had focus in; the chat view takes focus away from it. */
   private trackedEditor?: vscode.TextEditor;
+  /** Workspace-relative paths, most recently opened first, for the file picker. */
+  private recentFiles: string[] = [];
+  /** Signature of the automatic chip the webview is currently showing. */
+  private autoContextSignature?: string;
+  private autoSelectionTimer?: NodeJS.Timeout;
 
   private editSnapshots = new Map<string, EditSnapshot>();
 
@@ -237,23 +237,37 @@ export class ChatController {
       }),
       vscode.workspace.onDidRenameFiles(() => {
         this.fileList = undefined;
-        this.postAutoContext(true);
       }),
-      vscode.window.onDidChangeTextEditorSelection(() => this.handleEditorSelection()),
-      vscode.window.onDidChangeActiveTextEditor(() => this.postAutoContext()),
-      // Closing an editor tab does not always fire an active-editor change (the
-      // chat view can hold focus), so watch the visible editors and tabs as well.
-      vscode.window.onDidChangeVisibleTextEditors(() => this.postAutoContext()),
+      // Track the editor the user was last in and the files they opened: the
+      // chat view reports no `activeTextEditor` while it holds focus, and the
+      // file picker puts recently opened files first.
+      vscode.window.onDidChangeActiveTextEditor((editor) => {
+        if (editor) {
+          this.trackedEditor = editor;
+          this.noteRecentFile(editor.document.uri);
+        }
+        this.postAutoContext();
+      }),
+      vscode.window.onDidChangeVisibleTextEditors(() => {
+        if (this.trackedEditor?.document.isClosed) this.trackedEditor = undefined;
+        this.postAutoContext();
+      }),
+      // Dragging a selection fires continuously; wait until the mouse settles.
+      vscode.window.onDidChangeTextEditorSelection(() => this.scheduleAutoContext()),
       vscode.window.tabGroups.onDidChangeTabs(() => this.postAutoContext())
     );
+
+    this.trackedEditor = vscode.window.activeTextEditor;
+    const visible = vscode.window.visibleTextEditors;
+    for (let index = visible.length - 1; index >= 0; index -= 1) {
+      if (visible[index] !== this.trackedEditor) this.noteRecentFile(visible[index].document.uri);
+    }
+    this.noteRecentFile(this.trackedEditor?.document.uri);
   }
 
   async dispose(): Promise<void> {
     this.disposing = true;
     if (this.autoSelectionTimer) clearTimeout(this.autoSelectionTimer);
-    this.autoContextKey = undefined;
-    this.dismissedAutoPath = undefined;
-    this.trackedEditor = undefined;
     for (const listener of this.disposeListeners) listener.dispose();
     await this.client.stop();
     this.statusBar.dispose();
@@ -262,8 +276,7 @@ export class ChatController {
   attach(webview: vscode.Webview): void {
     this.webview = webview;
     this.webviewReady = false;
-    this.autoContextKey = undefined;
-    this.dismissedAutoPath = undefined;
+    this.autoContextSignature = undefined;
     void this.ensureFileIconTheme()?.ensureLoaded();
     this.disposeListeners.push(
       webview.onDidReceiveMessage((message: WebviewMessage) => {
@@ -279,25 +292,12 @@ export class ChatController {
     this.webviewReady = false;
     this.fileIcons = undefined;
     this.viewVisible = false;
-    this.autoContextKey = undefined;
-    this.dismissedAutoPath = undefined;
-    this.trackedEditor = undefined;
-    if (this.autoSelectionTimer) {
-      clearTimeout(this.autoSelectionTimer);
-      this.autoSelectionTimer = undefined;
-    }
+    this.autoContextSignature = undefined;
   }
 
   setViewVisible(visible: boolean): void {
     this.viewVisible = visible;
-    if (visible) {
-      this.postAutoContext();
-    } else {
-      if (this.autoSelectionTimer) {
-        clearTimeout(this.autoSelectionTimer);
-        this.autoSelectionTimer = undefined;
-      }
-    }
+    if (visible) this.postAutoContext(true);
   }
 
   get sessionFile(): string | undefined {
@@ -319,23 +319,12 @@ export class ChatController {
     const icons = this.ensureFileIconTheme();
     const icon = icons?.iconFor(context.path);
     const fonts = icons?.fontInfos();
-    // Explicit attachments are never automatic: the webview keeps them when the
-    // editor moves on, and they take precedence over the automatic chip.
+    // A chip the user asked for; the automatic editor chip has its own slot
+    // and is owned by the host.
     return {
       t: "context.add",
-      context: { ...context, auto: false },
+      context,
       icon,
-      fonts: fonts?.length ? fonts : undefined,
-    };
-  }
-
-  private autoContextMessage(context: ChatContext | undefined): HostMessage {
-    const icons = context ? this.ensureFileIconTheme() : undefined;
-    const fonts = icons?.fontInfos();
-    return {
-      t: "context.auto",
-      context: context ? { ...context, auto: true } : undefined,
-      icon: context ? icons?.iconFor(context.path) : undefined,
       fonts: fonts?.length ? fonts : undefined,
     };
   }
@@ -348,10 +337,10 @@ export class ChatController {
     for (const message of this.pendingForReady.splice(0)) {
       this.post(message);
     }
-    for (const resolve of this.readyWaiters.splice(0)) resolve();
-    // The webview restored its composer from its own state, which never keeps
-    // the automatic chip; replay the editor chip once it is ready.
+    // The webview never persists the automatic chip; replay what the editor
+    // currently holds so a reload picks the context straight back up.
     this.postAutoContext(true);
+    for (const resolve of this.readyWaiters.splice(0)) resolve();
     if (!this.started && !this.disposing) {
       void this.ensureStarted().catch((error) => this.reportStartError(error));
     }
@@ -384,7 +373,7 @@ export class ChatController {
   }
 
   async addSelectionToChat(): Promise<void> {
-    const editor = vscode.window.activeTextEditor;
+    const editor = this.contextEditor();
     if (!editor || editor.selection.isEmpty) {
       void vscode.window.showInformationMessage("Select some text in the editor first.");
       return;
@@ -396,7 +385,7 @@ export class ChatController {
   }
 
   async sendSelectionTask(task: "explain" | "fix"): Promise<void> {
-    const editor = vscode.window.activeTextEditor;
+    const editor = this.contextEditor();
     if (!editor || editor.selection.isEmpty) {
       void vscode.window.showInformationMessage("Select some text in the editor first.");
       return;
@@ -643,61 +632,49 @@ export class ChatController {
     return false;
   }
 
-  /**
-   * The chip that mirrors the editor the user is in: the selected lines when
-   * there is a selection, the whole file otherwise. A closed editor is never
-   * reported, even when VS Code still hands it back as the active editor.
-   */
-  private currentAutoContext(): ChatContext | undefined {
-    try {
-      const editor = this.trackedAutoEditor();
-      if (!editor) return undefined;
-      if (editor.document.uri.scheme !== "file") return undefined;
-      if (editor.document.isClosed) return undefined;
-      const uri = editor.document.uri.toString();
-      const open = vscode.window.visibleTextEditors.some(
-        (visible) => visible.document.uri.toString() === uri
-      );
-      if (!open) return undefined;
-      if (vscode.workspace.getConfiguration("pig").get<boolean>("autoAddSelection", true)) {
-        const selection = this.selectionContext(editor);
-        if (selection) return selection;
-      }
-      return this.fileContext(editor);
-    } catch {
-      // An editor can be disposed between the event and this read (closing the
-      // tab, a workspace reload); the next event picks up the new state.
-      return undefined;
-    }
+  private noteRecentFile(uri: vscode.Uri | undefined): void {
+    if (!uri || uri.scheme !== "file") return;
+    const relative = vscode.workspace.asRelativePath(uri, false);
+    const key = relative.toLowerCase();
+    this.recentFiles = [relative, ...this.recentFiles.filter((path) => path.toLowerCase() !== key)].slice(
+      0,
+      12
+    );
   }
 
   /**
-   * VS Code often reports no active editor when focus moves into a webview or
-   * the terminal, so keep following the last editor while it is still open and
-   * fall back to the editor area's active tab.
+   * The editor a context action should read from. VS Code hands back no
+   * `activeTextEditor` while the chat view or the terminal holds focus, so fall
+   * back to the last editor the user was in and then to the editor area's
+   * active tab.
    */
-  private trackedAutoEditor(): vscode.TextEditor | undefined {
-    const active = vscode.window.activeTextEditor;
-    if (active) {
-      this.trackedEditor = active;
-      return active;
+  private contextEditor(): vscode.TextEditor | undefined {
+    try {
+      const active = vscode.window.activeTextEditor;
+      if (active) {
+        this.trackedEditor = active;
+        return active;
+      }
+      const tracked = this.trackedEditor;
+      if (tracked && !tracked.document.isClosed) {
+        const live = this.visibleEditorFor(tracked.document.uri);
+        if (live) return live;
+      }
+      this.trackedEditor = undefined;
+      const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+      const uri =
+        input instanceof vscode.TabInputText
+          ? input.uri
+          : input instanceof vscode.TabInputTextDiff
+            ? input.modified
+            : undefined;
+      if (!uri || uri.scheme !== "file") return undefined;
+      return this.visibleEditorFor(uri);
+    } catch {
+      // An editor can be disposed between the event and this read (closing a
+      // tab, reloading the workspace); the next action picks up the new state.
+      return undefined;
     }
-    const tracked = this.trackedEditor;
-    if (tracked && !tracked.document.isClosed) {
-      const live = this.visibleEditorFor(tracked.document.uri);
-      if (live) return live;
-    }
-    this.trackedEditor = undefined;
-    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
-    const input = tab?.input;
-    const uri =
-      input instanceof vscode.TabInputText
-        ? input.uri
-        : input instanceof vscode.TabInputTextDiff
-          ? input.modified
-          : undefined;
-    if (!uri || uri.scheme !== "file") return undefined;
-    return this.visibleEditorFor(uri);
   }
 
   private visibleEditorFor(uri: vscode.Uri): vscode.TextEditor | undefined {
@@ -708,27 +685,21 @@ export class ChatController {
   }
 
   /**
-   * Keep the single automatic chip in sync with the editor. The chip is owned
-   * by the host; the webview only mirrors it and drops it when the user clicks
-   * its × (that context stays hidden until the editor moves on).
+   * The automatic chip mirrors the editor: the mouse selection when there is
+   * one, the whole file otherwise. The selection is the more specific context,
+   * so it wins over the file.
    */
-  private postAutoContext(force = false): void {
-    if (!this.viewVisible || !this.webview) return;
-    const context = this.currentAutoContext();
-    const key = context ? contextKey(context) : "";
-    if (!force && key === (this.autoContextKey ?? "")) return;
-    this.autoContextKey = key || undefined;
-    // Clicking × on the chip hides the editor's context for as long as the
-    // user keeps working in that file; switching files brings it back.
-    if (!context) {
-      this.dismissedAutoPath = undefined;
-    } else {
-      const pathKey = context.path.toLowerCase();
-      if (pathKey === this.dismissedAutoPath) return;
-      this.dismissedAutoPath = undefined;
+  private currentAutoContext(): ChatContext | undefined {
+    try {
+      const editor = this.contextEditor();
+      if (!editor || editor.document.isClosed) return undefined;
+      if (editor.document.uri.scheme !== "file") return undefined;
+      return this.selectionContext(editor) ?? this.fileContext(editor);
+    } catch {
+      // Editors can be disposed between the event and this read; the next
+      // event picks up the new state.
+      return undefined;
     }
-    if (!this.webviewReady) return;
-    this.post(this.autoContextMessage(context));
   }
 
   private fileContext(editor: vscode.TextEditor): ChatContext | undefined {
@@ -740,29 +711,78 @@ export class ChatController {
     };
   }
 
+  private scheduleAutoContext(): void {
+    if (this.autoSelectionTimer) clearTimeout(this.autoSelectionTimer);
+    this.autoSelectionTimer = setTimeout(() => {
+      this.autoSelectionTimer = undefined;
+      this.postAutoContext();
+    }, 200);
+  }
+
+  /**
+   * Keep the single automatic chip in sync with the editor. The chip is owned
+   * by the host and re-sent whenever the editor, the selection, or the set of
+   * visible tabs changes; the webview only mirrors it.
+   */
+  private postAutoContext(force = false): void {
+    if (!this.viewVisible || !this.webview) return;
+    const context = this.currentAutoContext();
+    // The selection text is part of the signature so an edit inside the
+    // selected range refreshes the chip instead of sending stale text.
+    const signature = context
+      ? `${contextKey(context)}\u0000${context.text ?? ""}`
+      : "";
+    if (!force && signature === (this.autoContextSignature ?? "")) return;
+    this.autoContextSignature = signature || undefined;
+    if (!this.webviewReady) return;
+    const icons = context ? this.ensureFileIconTheme() : undefined;
+    this.post({
+      t: "context.auto",
+      context,
+      icon: context ? icons?.iconFor(context.path) : undefined,
+      fonts: icons?.fontInfos(),
+    });
+  }
+
   private selectionContext(editor: vscode.TextEditor): ChatContext | undefined {
     const document = editor.document;
     const selection = editor.selection;
     const text = document.getText(selection);
     if (!text) return undefined;
     const relative = vscode.workspace.asRelativePath(document.uri, false);
+    // A selection that stops at the start of a line does not include that
+    // line; report the last line that actually has selected text.
+    const endLine =
+      selection.end.character === 0 && selection.end.line > selection.start.line
+        ? selection.end.line
+        : selection.end.line + 1;
     return {
       kind: "selection",
       path: relative,
       text,
       startLine: selection.start.line + 1,
-      endLine: selection.end.line + 1,
+      endLine,
       languageId: document.languageId,
     };
   }
 
-  private handleEditorSelection(): void {
-    if (!this.viewVisible || !this.webview) return;
-    if (this.autoSelectionTimer) clearTimeout(this.autoSelectionTimer);
-    this.autoSelectionTimer = setTimeout(() => {
-      this.autoSelectionTimer = undefined;
-      this.postAutoContext();
-    }, 250);
+  /**
+   * The automatic editor chip the webview asked to include, refreshed from the
+   * editor so a selection or edit made after the webview last heard from us is
+   * what actually gets sent. A manual chip for the same file wins.
+   */
+  private resolveAutoContext(
+    autoContext: ChatContext | undefined,
+    manual: ChatContext[]
+  ): ChatContext | undefined {
+    if (!autoContext) return undefined;
+    if (manual.some((context) => context.path.toLowerCase() === autoContext.path.toLowerCase())) {
+      return undefined;
+    }
+    const fresh = this.currentAutoContext();
+    return fresh && fresh.path.toLowerCase() === autoContext.path.toLowerCase()
+      ? fresh
+      : autoContext;
   }
 
   private async handleWebviewMessage(message: WebviewMessage): Promise<void> {
@@ -771,10 +791,15 @@ export class ChatController {
         this.onWebviewReady();
         return;
       case "send":
-        // The webview already emptied the composer, so bring the automatic chip
-        // straight back: it mirrors the editor, not the last message.
+        // The automatic chip mirrors the editor, not the last message: bring it
+        // straight back so the composer never sits empty of context.
         this.postAutoContext(true);
-        await this.sendPrompt(message.text, message.contexts || [], message.images || []);
+        await this.sendPrompt(
+          message.text,
+          message.contexts || [],
+          message.images || [],
+          message.autoContext
+        );
         return;
       case "clearQueue":
         await this.clearQueue();
@@ -784,7 +809,12 @@ export class ChatController {
         return;
       case "sendNow":
         this.postAutoContext(true);
-        await this.sendNow(message.text, message.contexts || [], message.images || []);
+        await this.sendNow(
+          message.text,
+          message.contexts || [],
+          message.images || [],
+          message.autoContext
+        );
         return;
       case "stop":
         await this.abort();
@@ -825,18 +855,8 @@ export class ChatController {
       case "pickFiles":
         await this.pickFiles();
         return;
-      case "attachActive":
-        await this.attachActive(message.target);
-        return;
       case "attachFiles":
         await this.attachFiles(message.paths || [], message.files || [], message.fallbackText);
-        return;
-      case "dismissAutoContext":
-        this.autoContextKey = undefined;
-        this.dismissedAutoPath = message.path.toLowerCase();
-        return;
-      case "refreshAutoContext":
-        this.postAutoContext(true);
         return;
       case "searchFiles":
         await this.searchFiles(message.query);
@@ -893,7 +913,8 @@ export class ChatController {
   async sendPrompt(
     text: string,
     contexts: ChatContext[] = [],
-    images: ChatImage[] = []
+    images: ChatImage[] = [],
+    autoContext?: ChatContext
   ): Promise<void> {
     const original = text.trim();
     const attachedImages: ChatImage[] = [];
@@ -905,10 +926,12 @@ export class ChatController {
       imageBudget -= image.data.length;
     }
     const droppedImages = images.length - attachedImages.length;
-    // The editor chip follows the user around; it must not turn a slash command
-    // or a shell escape into a model prompt. Only pinned context does that.
-    const pinnedContexts = contexts.filter((context) => !context.auto);
-    if (!original && contexts.length === 0 && attachedImages.length === 0) return;
+    // Only manual chips are "pinned" context: they can turn a slash command or
+    // a shell escape into a model prompt. The automatic editor chip rides along
+    // with real prompts but never changes what a command means.
+    const automatic = this.resolveAutoContext(autoContext, contexts);
+    const allContexts = automatic ? [automatic, ...contexts] : contexts;
+    if (!original && allContexts.length === 0 && attachedImages.length === 0) return;
 
     try {
       await this.ensureStarted();
@@ -917,22 +940,22 @@ export class ChatController {
       return;
     }
 
-    if (pinnedContexts.length === 0 && attachedImages.length === 0 && original.startsWith("/")) {
+    if (contexts.length === 0 && attachedImages.length === 0 && original.startsWith("/")) {
       if (await this.handleBuiltinSlash(original)) return;
     }
-    if (pinnedContexts.length === 0 && attachedImages.length === 0 && original.startsWith("!")) {
+    if (contexts.length === 0 && attachedImages.length === 0 && original.startsWith("!")) {
       await this.runBash(original);
       return;
     }
 
     const streaming = this.state.status === "streaming";
     const promptText = original || (attachedImages.length ? "Describe the attached image." : "");
-    const message = await this.buildPromptMessage(promptText, contexts);
+    const message = await this.buildPromptMessage(promptText, allContexts);
     const userItem: UserItem = {
       kind: "user",
       id: nextId("user"),
       text: original || (attachedImages.length ? "(Image attached)" : "(Selected code attached)"),
-      attachments: contexts.map((context) =>
+      attachments: allContexts.map((context) =>
         context.kind === "selection"
           ? `${context.path}:${context.startLine ?? "?"}-${context.endLine ?? "?"}`
           : context.path
@@ -1028,10 +1051,11 @@ export class ChatController {
   async sendNow(
     text: string,
     contexts: ChatContext[] = [],
-    images: ChatImage[] = []
+    images: ChatImage[] = [],
+    autoContext?: ChatContext
   ): Promise<void> {
     if (this.state.status !== "streaming") {
-      await this.sendPrompt(text, contexts, images);
+      await this.sendPrompt(text, contexts, images, autoContext);
       return;
     }
     const queued = await this.takeQueuedTexts();
@@ -1049,7 +1073,7 @@ export class ChatController {
         }.`
       );
     }
-    await this.sendPrompt(combined, contexts, images);
+    await this.sendPrompt(combined, contexts, images, autoContext);
   }
 
   async takeBackQueue(): Promise<void> {
@@ -1148,6 +1172,18 @@ export class ChatController {
         budget -= block.length;
         continue;
       }
+      // Prefer the open editor buffer so unsaved edits are what the model sees,
+      // then fall back to the file on disk for files that are not open.
+      const buffered = context.kind === "file" ? this.bufferTextFor(context.path) : undefined;
+      if (buffered !== undefined) {
+        let content = buffered;
+        if (content.length > 120_000) content = `${content.slice(0, 120_000)}\n...(truncated)`;
+        if (content.length > budget) content = `${content.slice(0, Math.max(0, budget))}\n...(truncated)`;
+        const block = `<file path="${context.path}">\n${content}\n</file>`;
+        blocks.push(block);
+        budget -= block.length;
+        continue;
+      }
       const absolute = path.isAbsolute(context.path)
         ? context.path
         : path.join(this.cwd, context.path);
@@ -1170,6 +1206,23 @@ export class ChatController {
     }
     if (!blocks.length) return text;
     return `${blocks.join("\n\n")}\n\n${text}`;
+  }
+
+  /** The live editor buffer for a workspace path, so unsaved edits are included. */
+  private bufferTextFor(relativePath: string): string | undefined {
+    const absolute = path.isAbsolute(relativePath)
+      ? relativePath
+      : path.join(this.cwd, relativePath);
+    let target: string;
+    try {
+      target = vscode.Uri.file(absolute).toString();
+    } catch {
+      return undefined;
+    }
+    const document = vscode.workspace.textDocuments.find(
+      (candidate) => candidate.uri.toString() === target
+    );
+    return document ? document.getText() : undefined;
   }
 
   private mentionedPaths(text: string): string[] {
@@ -2246,6 +2299,7 @@ export class ChatController {
     const absolute = path.isAbsolute(filePath) ? filePath : path.join(this.cwd, filePath);
     try {
       const document = await vscode.workspace.openTextDocument(vscode.Uri.file(absolute));
+      this.noteRecentFile(document.uri);
       const editor = await vscode.window.showTextDocument(document, { preview: true });
       if (search) {
         const index = document.getText().indexOf(search.slice(0, 300));
@@ -2271,39 +2325,6 @@ export class ChatController {
     });
     if (!picked?.length) return;
     await this.attachFiles(picked.map((uri) => uri.fsPath), []);
-  }
-
-  private async attachActive(target: "file" | "selection"): Promise<void> {
-    const editor = vscode.window.activeTextEditor;
-    if (!editor) {
-      void vscode.window.showInformationMessage("Open a file in the editor first.");
-      return;
-    }
-    if (target === "selection") {
-      if (editor.selection.isEmpty) {
-        void vscode.window.showInformationMessage("Select some text in the editor first.");
-        return;
-      }
-      const context = this.selectionContext(editor);
-      if (context) this.postWhenReady(this.contextMessage(context));
-    } else {
-      if (editor.document.uri.scheme !== "file") {
-        void vscode.window.showInformationMessage("The active editor is not a file on disk.");
-        return;
-      }
-      if (imageMimeType(editor.document.uri.fsPath)) {
-        await this.attachFiles([editor.document.uri.fsPath], []);
-        return;
-      }
-      this.postWhenReady(
-        this.contextMessage({
-          kind: "file",
-          path: vscode.workspace.asRelativePath(editor.document.uri, false),
-          languageId: editor.document.languageId,
-        })
-      );
-    }
-    this.postWhenReady({ t: "focusComposer" });
   }
 
   private fileUriFrom(raw: string): vscode.Uri | undefined {
@@ -2436,24 +2457,39 @@ export class ChatController {
   private async searchFiles(query: string): Promise<void> {
     const files = await this.workspaceFiles();
     const needle = query.toLowerCase();
-    const scored: Array<{ path: string; score: number }> = [];
+    const recentRank = new Map(this.recentFiles.map((path, index) => [path.toLowerCase(), index]));
+    const scored: Array<{ path: string; score: number; recent: boolean }> = [];
     for (const file of files) {
       const lower = file.toLowerCase();
       const base = lower.split(/[\\/]/).pop() || lower;
+      const rank = recentRank.get(lower);
       let score = 0;
-      if (!needle) score = 1;
-      else if (base.startsWith(needle)) score = 100;
+      if (!needle) {
+        // An empty query lists recently opened files first, then the rest of
+        // the workspace in alphabetical order.
+        score = rank !== undefined ? 1000 - rank : 1;
+      } else if (base.startsWith(needle)) score = 100;
       else if (base.includes(needle)) score = 60;
       else if (lower.includes(needle)) score = 30;
       else if (fuzzyMatch(lower, needle)) score = 10;
-      if (score > 0) scored.push({ path: file, score: score - file.length / 1000 });
+      if (score > 0) scored.push({ path: file, score, recent: rank !== undefined });
     }
-    scored.sort((a, b) => b.score - a.score);
+    scored.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      // With no query there is no relevance to break ties by, so list the rest
+      // of the workspace alphabetically instead of by path length.
+      if (!needle) return a.path.localeCompare(b.path);
+      return a.path.length - b.path.length || a.path.localeCompare(b.path);
+    });
     const icons = this.ensureFileIconTheme();
     if (icons) await icons.ensureLoaded().catch(() => undefined);
     const items = scored.slice(0, 50).map((entry) => {
       const icon = icons?.iconFor(entry.path);
-      return icon ? { path: entry.path, icon } : { path: entry.path };
+      return {
+        path: entry.path,
+        icon,
+        recent: !needle && entry.recent,
+      };
     });
     this.post({ t: "mention.results", query, items, fonts: icons?.fontInfos() });
   }

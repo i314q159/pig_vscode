@@ -120,12 +120,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           <textarea id="input" rows="1" aria-label="Message input"></textarea>
         </div>
         <div class="composer-toolbar">
-          <div class="picker attach-pick" id="attachPicker">
-            <button type="button" class="attach-button" id="attach" title="Add context" aria-haspopup="listbox" aria-expanded="false" aria-label="Add context">
-              <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>
+          <div class="add-context" id="addContext">
+            <button type="button" class="add-button" id="addButton" title="Add context" aria-haspopup="menu" aria-expanded="false" aria-label="Add context">
+              <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
             </button>
-            <span id="attachLabel" class="hidden" aria-hidden="true"></span>
-            <div class="picker-menu attach-menu hidden" id="attachMenu" role="listbox" aria-label="Add context"></div>
+            <div class="add-menu hidden" id="addMenu" role="menu" aria-label="Add context"></div>
           </div>
           <div class="shell-controls">
             <div class="picker model-pick" id="modelPicker">

@@ -216,11 +216,6 @@
           "type": "boolean",
           "default": true,
           "description": "Keep the chat scrolled to the latest message while the agent replies."
-        },
-        "pig.autoAddSelection": {
-          "type": "boolean",
-          "default": true,
-          "description": "Mirror the text selected in the active editor in PiG's automatic context chip instead of the whole file."
         }
       }
     }
