@@ -19,7 +19,7 @@ This extension communicates with PiG over the JSON Lines protocol of `pig --mode
 ## Usage
 
 1. Make sure `pig` is installed and on your `PATH` (or set `pig.executablePath`).
-2. Install the extension (`pig-agent-0.2.2.vsix`), or press `F5` in this directory to launch the Extension Development Host.
+2. Install the extension (`pig-agent-0.2.3.vsix`), or press `F5` in this directory to launch the Extension Development Host.
 3. Click the PiG icon in the activity bar, or press `Ctrl+Esc`.
 4. Type a question; `Enter` sends and `Shift+Enter` inserts a newline. Type `@` to select a file and `/` to see commands. Start a line with `!` to run a shell command through PiG (`!!` keeps it out of the model context).
 

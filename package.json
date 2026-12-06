@@ -2,7 +2,7 @@
   "name": "pig-agent",
   "displayName": "PiG Agent",
   "description": "Use the PiG coding agent inside VS Code, with a Claude-Code-like chat experience.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "publisher": "i314q159",
   "license": "MIT",
   "repository": {
