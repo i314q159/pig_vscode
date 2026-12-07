@@ -101,6 +101,12 @@ let autoContext: ChatContext | undefined;
 let autoIcon: FileIconInfo | undefined;
 /** The exact automatic context the user dismissed; a new one shows again. */
 let autoDismissedKey: string | undefined;
+/**
+ * The automatic selection a manually added chip pushed aside. Set when the user
+ * pins a file while that exact selection is showing, so their explicit action
+ * wins until the selection moves.
+ */
+let manualOverrideKey: string | undefined;
 /** Whole focused file, offered as a chip the user has to confirm to attach. */
 let autoSuggestion: ChatContext | undefined;
 /** The suggestion the user turned down; a different file offers again. */
@@ -1065,7 +1071,7 @@ function renderContexts(): void {
   const chips: Array<{ context: ChatContext; auto: boolean }> = [];
   const automatic = visibleAutoContext();
   if (automatic) chips.push({ context: automatic, auto: true });
-  for (const context of contexts) chips.push({ context, auto: false });
+  for (const context of visibleContexts(automatic)) chips.push({ context, auto: false });
   // A focused file that is already pinned (or shown as the selection chip) is
   // not offered again.
   const offered =
@@ -1200,9 +1206,12 @@ function applyAutoContext(
     autoContext = undefined;
     // The editor moved on; allow the same context to show again if it returns.
     autoDismissedKey = undefined;
+    manualOverrideKey = undefined;
   } else {
     const key = contextKey(context);
     if (autoDismissedKey && autoDismissedKey !== key) autoDismissedKey = undefined;
+    // A moved selection lets the automatic chip take its file back.
+    if (manualOverrideKey && manualOverrideKey !== key) manualOverrideKey = undefined;
     if (autoDismissedKey === key) {
       // Still the exact context the user dismissed; keep it hidden.
       autoContext = undefined;
@@ -1253,31 +1262,59 @@ function addContext(context: ChatContext, icon?: FileIconInfo): void {
   // range.
   const pathKey = context.path.toLowerCase();
   contexts = contexts.filter((existing) => existing.path.toLowerCase() !== pathKey);
+  // Pinning a file while its selection chip is showing: the explicit action
+  // wins until the selection moves on.
+  if (autoContext && autoContext.path.toLowerCase() === pathKey) {
+    manualOverrideKey = contextKey(autoContext);
+  }
   contexts.push(context);
   renderContexts();
   saveWebviewState();
 }
 
-/** The automatic chip to show; a manual chip for the same file replaces it. */
+/**
+ * The automatic editor chip to show. The selection replaces a manual chip for
+ * the same file — unless that chip covers the exact same range, or was added
+ * after this selection appeared, in which case the user's own chip wins until
+ * the selection moves.
+ */
 function visibleAutoContext(): ChatContext | undefined {
   if (!autoContext) return undefined;
+  const key = contextKey(autoContext);
   const pathKey = autoContext.path.toLowerCase();
-  if (contexts.some((existing) => existing.path.toLowerCase() === pathKey)) return undefined;
+  const pinned = contexts.filter((existing) => existing.path.toLowerCase() === pathKey);
+  if (!pinned.length) return autoContext;
+  // A chip the user added while this selection was showing wins; removing it
+  // lets the automatic chip come back without changing the selection.
+  if (manualOverrideKey === key) return undefined;
+  if (pinned.some((existing) => contextKey(existing) === key)) return undefined;
   return autoContext;
+}
+
+/** Manual chips that are actually shown; a visible automatic chip replaces a
+ * same-file one, so no file ever contributes two chips. */
+function visibleContexts(automatic: ChatContext | undefined): ChatContext[] {
+  if (!automatic) return contexts.slice();
+  const pathKey = automatic.path.toLowerCase();
+  return contexts.filter((context) => context.path.toLowerCase() !== pathKey);
 }
 
 /**
  * The automatic editor chip that should ride along with this message, or
  * undefined. A builtin slash command or a shell escape stays a command unless
- * the user pinned context by hand.
+ * the user pinned context by hand; the chip alone never changes what a command
+ * means.
  */
-function autoContextForSend(text: string): ChatContext | undefined {
-  const automatic = visibleAutoContext();
+function autoContextForSend(
+  text: string,
+  automatic: ChatContext | undefined,
+  pinned: ChatContext[]
+): ChatContext | undefined {
   if (!automatic) return undefined;
   const trimmed = text.trim();
   const slash = /^\/(\S+)/.exec(trimmed);
   const builtin = slash ? BUILTIN_COMMANDS.some((command) => command.name === slash[1]) : false;
-  if (!contexts.length && (builtin || trimmed.startsWith("!"))) return undefined;
+  if (!pinned.length && (builtin || trimmed.startsWith("!"))) return undefined;
   return automatic;
 }
 
@@ -1890,11 +1927,15 @@ function flushComposer(target: "send" | "sendNow"): void {
   // automatic editor chip alone never makes an empty composer sendable.
   const sendsQueue = target === "sendNow" && ui.status === "streaming" && queuedCount() > 0;
   if (!value.trim() && !hasAttachedContext() && images.length === 0 && !sendsQueue) return;
+  // Send exactly what the chip row shows: a visible automatic chip replaces a
+  // manual chip for the same file, so that file contributes one context.
+  const automatic = visibleAutoContext();
+  const pinned = visibleContexts(automatic);
   vscode.postMessage({
     t: target,
     text: value,
-    contexts: contexts.slice(),
-    autoContext: autoContextForSend(value),
+    contexts: pinned,
+    autoContext: autoContextForSend(value, automatic, pinned),
     images: images.slice(),
   });
   inputEl.value = "";

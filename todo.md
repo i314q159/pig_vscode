@@ -91,3 +91,6 @@
   - 修复：host 新增 `currentFocusedFile()`——没有选区时把当前聚焦的整个文件作为 `suggestion` 随 `context.auto` 下发（有选区时不建议，避免和选区 chip 冲突）。
   - 修复：webview 以虚线 suggestion chip 渲染在 chip 行：最前面的 `+` 按钮确认并转为普通手动 chip，文件名仍可点击打开文件，点 `×` 关闭且同一文件在焦点变化前不再出现；已手动挂载或正在显示选区 chip 时不再建议。
   - 修复：suggestion 不参与 `hasComposerContent()`，单独出现时不会让输入框变成可发送状态；齿轮菜单的开关改名为 `Follow editor`，同时控制自动选区 chip 与文件建议。
+- [x] 手动加完 chip 后，再在编辑器里用鼠标选中行数，选区 chip 没有任何反应：同一路径的手动 chip 把自动选区 chip 一直压住，不会覆盖它。
+  - 修复：自动选区 chip 改为优先于同路径的手动 chip——`visibleAutoContext()` 不再因为有手动 chip 就直接隐藏自动 chip，显示和发送时同一文件只保留一个上下文（webview 的 `visibleContexts()` 过滤掉被覆盖的手动 chip，host 端 `sendPrompt` 也按路径去重），选区清空后手动 chip 自动回来。
+  - 修复：仍然保留「显式操作优先」——如果手动 chip 是在该选区出现之后主动添加的（`manualOverrideKey`），或者恰好就是同一段选区，则以手动 chip 为准，直到选区发生变化。

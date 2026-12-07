@@ -794,16 +794,11 @@ export class ChatController {
   /**
    * The automatic editor chip the webview asked to include, refreshed from the
    * editor so a selection or edit made after the webview last heard from us is
-   * what actually gets sent. A manual chip for the same file wins.
+   * what actually gets sent. The fresh selection replaces a manually pinned
+   * chip for the same file instead of being dropped behind it.
    */
-  private resolveAutoContext(
-    autoContext: ChatContext | undefined,
-    manual: ChatContext[]
-  ): ChatContext | undefined {
+  private resolveAutoContext(autoContext: ChatContext | undefined): ChatContext | undefined {
     if (!autoContext) return undefined;
-    if (manual.some((context) => context.path.toLowerCase() === autoContext.path.toLowerCase())) {
-      return undefined;
-    }
     const fresh = this.currentAutoContext();
     return fresh && fresh.path.toLowerCase() === autoContext.path.toLowerCase()
       ? fresh
@@ -963,8 +958,13 @@ export class ChatController {
     // Only manual chips are "pinned" context: they can turn a slash command or
     // a shell escape into a model prompt. The automatic editor chip rides along
     // with real prompts but never changes what a command means.
-    const automatic = this.resolveAutoContext(autoContext, contexts);
-    const allContexts = automatic ? [automatic, ...contexts] : contexts;
+    const automatic = this.resolveAutoContext(autoContext);
+    // The selection wins over a pinned chip for the same file; the message
+    // never carries both, so the model does not get the file twice.
+    const pinned = automatic
+      ? contexts.filter((context) => context.path.toLowerCase() !== automatic.path.toLowerCase())
+      : contexts;
+    const allContexts = automatic ? [automatic, ...pinned] : pinned;
     if (!original && allContexts.length === 0 && attachedImages.length === 0) return;
 
     try {
@@ -974,10 +974,10 @@ export class ChatController {
       return;
     }
 
-    if (contexts.length === 0 && attachedImages.length === 0 && original.startsWith("/")) {
+    if (pinned.length === 0 && attachedImages.length === 0 && original.startsWith("/")) {
       if (await this.handleBuiltinSlash(original)) return;
     }
-    if (contexts.length === 0 && attachedImages.length === 0 && original.startsWith("!")) {
+    if (pinned.length === 0 && attachedImages.length === 0 && original.startsWith("!")) {
       await this.runBash(original);
       return;
     }
