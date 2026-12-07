@@ -702,6 +702,27 @@ export class ChatController {
     }
   }
 
+  /**
+   * The whole file the user is focused on, offered as a chip that only enters
+   * the prompt once the user confirms it. The selection chip keeps priority:
+   * while text is selected the user is looking at an excerpt, not the file.
+   */
+  private currentFocusedFile(): ChatContext | undefined {
+    try {
+      const editor = this.contextEditor();
+      if (!editor || editor.document.isClosed) return undefined;
+      if (editor.document.uri.scheme !== "file") return undefined;
+      if (!editor.selection.isEmpty) return undefined;
+      return {
+        kind: "file",
+        path: vscode.workspace.asRelativePath(editor.document.uri, false),
+        languageId: editor.document.languageId,
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
   private scheduleAutoContext(): void {
     if (this.autoSelectionTimer) clearTimeout(this.autoSelectionTimer);
     this.autoSelectionTimer = setTimeout(() => {
@@ -720,19 +741,30 @@ export class ChatController {
     // Auto Mode off: the composer stops mirroring the editor, so the chip goes
     // away until the user turns it back on.
     const context = this.state.autoContext ? this.currentAutoContext() : undefined;
+    // With no selection the focused file is offered instead, but only as a
+    // suggestion the webview shows with an "add" action; it never rides along
+    // until the user confirms it.
+    const suggestion = this.state.autoContext && !context ? this.currentFocusedFile() : undefined;
     // The selection text is part of the signature so an edit inside the
     // selected range refreshes the chip instead of sending stale text.
     const signature = context
       ? `${contextKey(context)}\u0000${context.text ?? ""}`
-      : "";
+      : suggestion
+        ? `file\u0000${contextKey(suggestion)}`
+        : "";
     if (!force && signature === (this.autoContextSignature ?? "")) return;
     this.autoContextSignature = signature || undefined;
     if (!this.webviewReady) return;
-    const icons = context ? this.ensureFileIconTheme() : undefined;
+    const icons = context || suggestion ? this.ensureFileIconTheme() : undefined;
+    const iconPath = context?.path ?? suggestion?.path;
+    const icon = iconPath ? icons?.iconFor(iconPath) : undefined;
+    // Omit empty fields: postMessage drops `undefined` object properties, so
+    // this is exactly what the webview receives either way.
     this.post({
       t: "context.auto",
-      context,
-      icon: context ? icons?.iconFor(context.path) : undefined,
+      ...(context ? { context } : {}),
+      ...(suggestion ? { suggestion } : {}),
+      ...(icon ? { icon } : {}),
       fonts: icons?.fontInfos(),
     });
   }

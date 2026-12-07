@@ -62,6 +62,7 @@ const stopIcon = document.getElementById("stopIcon") as HTMLElement;
 const newChatBtn = document.getElementById("newChat") as HTMLButtonElement;
 const historyBtn = document.getElementById("history") as HTMLButtonElement;
 const settingsBtn = document.getElementById("settings") as HTMLButtonElement;
+const settingsMenuEl = document.getElementById("settingsMenu") as HTMLElement;
 const sessionNameEl = document.getElementById("sessionName") as HTMLElement;
 const modelPickerEl = document.getElementById("modelPicker") as HTMLElement;
 const modelTrigger = document.getElementById("modelTrigger") as HTMLButtonElement;
@@ -100,6 +101,10 @@ let autoContext: ChatContext | undefined;
 let autoIcon: FileIconInfo | undefined;
 /** The exact automatic context the user dismissed; a new one shows again. */
 let autoDismissedKey: string | undefined;
+/** Whole focused file, offered as a chip the user has to confirm to attach. */
+let autoSuggestion: ChatContext | undefined;
+/** The suggestion the user turned down; a different file offers again. */
+let suggestionDismissedKey: string | undefined;
 let images: ChatImage[] = [];
 let restoredScroll = false;
 let stateSaveTimer: number | undefined;
@@ -821,6 +826,7 @@ class Picker {
     if (this.trigger.disabled) return;
     closeAllPickers();
     closeMenu();
+    closeSettingsMenu();
     this.open = true;
     this.renderMenu();
     this.menuEl.classList.remove("hidden");
@@ -972,12 +978,13 @@ function syncRunTimer(): void {
   }
   if (runTimer !== undefined) return;
   runTimer = window.setInterval(() => {
-    const elapsed = runElapsed();
-    if (!elapsed) {
+    if (!runElapsed()) {
       syncRunTimer();
       return;
     }
-    statusEl.textContent = `PiG is working... ${elapsed}`;
+    // Repaint through renderStatus so the extension's own status text and the
+    // elapsed label stay in sync while the clock ticks.
+    renderStatus();
   }, 1000);
 }
 
@@ -1059,6 +1066,14 @@ function renderContexts(): void {
   const automatic = visibleAutoContext();
   if (automatic) chips.push({ context: automatic, auto: true });
   for (const context of contexts) chips.push({ context, auto: false });
+  // A focused file that is already pinned (or shown as the selection chip) is
+  // not offered again.
+  const offered =
+    autoSuggestion &&
+    !contexts.some((existing) => existing.path.toLowerCase() === autoSuggestion!.path.toLowerCase()) &&
+    !(automatic && automatic.path.toLowerCase() === autoSuggestion.path.toLowerCase())
+      ? autoSuggestion
+      : undefined;
   for (const { context, auto } of chips) {
     const chip = div(`context-chip${auto ? " auto" : ""}`);
     chip.dataset.contextKey = contextKey(context);
@@ -1121,6 +1136,38 @@ function renderContexts(): void {
     chip.append(icon, label, remove);
     contextsEl.appendChild(chip);
   }
+  if (offered) {
+    // Suggestion chip: a leading "+" confirms it, the trailing "×" turns it
+    // down. It is not part of the message until the user confirms.
+    const chip = div("context-chip suggest");
+    chip.dataset.contextKey = contextKey(offered);
+    chip.title = `${offered.path} — add this file to the context?`;
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "context-add suggest-add";
+    add.textContent = "+";
+    add.title = "Add this file to the context";
+    add.addEventListener("click", confirmSuggestion);
+    const icon = fileIcon({ path: offered.path, icon: autoIcon });
+    icon.classList.add("chip-file-icon");
+    const label = document.createElement("span");
+    label.className = "context-label";
+    label.textContent = basename(offered.path);
+    label.title = `${offered.path} (click to open)`;
+    label.addEventListener("click", () => {
+      vscode.postMessage({ t: "openFile", path: offered.path });
+      inputEl.focus();
+    });
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "context-remove";
+    remove.textContent = "×";
+    remove.title = "Don't add this file";
+    remove.addEventListener("click", dismissSuggestion);
+    chip.append(add, icon, label, remove);
+    contextsEl.appendChild(chip);
+  }
+  contextsEl.classList.toggle("hidden", chips.length === 0 && !offered);
   updateSendState();
 }
 
@@ -1143,26 +1190,53 @@ function flashContextChip(context: ChatContext): void {
 }
 
 /** Mirror the host's single automatic chip: selection first, then the file. */
-function applyAutoContext(context: ChatContext | undefined, icon?: FileIconInfo): void {
+function applyAutoContext(
+  context: ChatContext | undefined,
+  icon?: FileIconInfo,
+  suggestion?: ChatContext
+): void {
+  autoIcon = icon;
   if (!context) {
     autoContext = undefined;
-    autoIcon = undefined;
     // The editor moved on; allow the same context to show again if it returns.
     autoDismissedKey = undefined;
-    renderContexts();
-    return;
+  } else {
+    const key = contextKey(context);
+    if (autoDismissedKey && autoDismissedKey !== key) autoDismissedKey = undefined;
+    if (autoDismissedKey === key) {
+      // Still the exact context the user dismissed; keep it hidden.
+      autoContext = undefined;
+    } else {
+      autoContext = context;
+    }
   }
-  const key = contextKey(context);
-  autoIcon = icon;
-  if (autoDismissedKey && autoDismissedKey !== key) autoDismissedKey = undefined;
-  if (autoDismissedKey === key) {
-    // Still the exact context the user dismissed; keep it hidden.
-    autoContext = undefined;
-    renderContexts();
-    return;
+  // The focused-file suggestion only appears while there is no selection chip.
+  if (!context && suggestion) {
+    const key = contextKey(suggestion);
+    if (suggestionDismissedKey && suggestionDismissedKey !== key) suggestionDismissedKey = undefined;
+    autoSuggestion = suggestionDismissedKey === key ? undefined : suggestion;
+  } else {
+    autoSuggestion = undefined;
   }
-  autoContext = context;
   renderContexts();
+}
+
+/** Attach the offered file as a normal chip, then clear the suggestion. */
+function confirmSuggestion(): void {
+  if (!autoSuggestion) return;
+  addContext(autoSuggestion, autoIcon);
+  autoSuggestion = undefined;
+  renderContexts();
+  inputEl.focus();
+}
+
+/** Turn down the offered file; the same one stays hidden until focus moves. */
+function dismissSuggestion(): void {
+  if (!autoSuggestion) return;
+  suggestionDismissedKey = contextKey(autoSuggestion);
+  autoSuggestion = undefined;
+  renderContexts();
+  inputEl.focus();
 }
 
 function addContext(context: ChatContext, icon?: FileIconInfo): void {
@@ -1617,6 +1691,31 @@ function stepSelectable(from: number, direction: 1 | -1): number {
   return from;
 }
 
+/** Index of the first visible file row, or -1 when every row is a folder. */
+function firstFileIndex(): number {
+  return menuEntries.findIndex((entry) => entry.kind === "file");
+}
+
+/**
+ * Open folders until a file row is visible. Used when Enter was pressed before
+ * the tree arrived: the deferred selection must land on a file instead of
+ * collapsing whichever folder happens to be the first row.
+ */
+function revealFirstFile(): number {
+  let index = firstFileIndex();
+  while (index < 0) {
+    const closed = menuEntries.find(
+      (entry): entry is Extract<MenuEntry, { kind: "dir" }> =>
+        entry.kind === "dir" && !entry.expanded
+    );
+    if (!closed) break;
+    dirOpenOverrides.set(closed.path, true);
+    rebuildTree();
+    index = firstFileIndex();
+  }
+  return index;
+}
+
 function renderMenu(): void {
   menuEl.innerHTML = "";
   if (!menuMode || !menuEntries.length) {
@@ -1920,7 +2019,8 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
         }
         if (menuApplyOnResults) {
           menuApplyOnResults = false;
-          applyMenuEntry(firstSelectableIndex());
+          const index = revealFirstFile();
+          if (index >= 0) applyMenuEntry(index);
         }
       }
       break;
@@ -1934,7 +2034,7 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
       break;
     case "context.auto":
       ensureFileIconFonts(message.fonts || []);
-      applyAutoContext(message.context, message.icon);
+      applyAutoContext(message.context, message.icon, message.suggestion);
       break;
     case "contexts.clear":
       contexts = [];
@@ -2137,7 +2237,11 @@ sessionPanelCloseEl?.addEventListener("click", () => {
   closeSessionPanel();
   inputEl.focus();
 });
-settingsBtn.addEventListener("click", () => vscode.postMessage({ t: "openSettings" }));
+settingsBtn.addEventListener("click", (event) => {
+  event.stopPropagation();
+  if (settingsMenuEl.classList.contains("hidden")) openSettingsMenu();
+  else closeSettingsMenu();
+});
 
 document.addEventListener("click", (event) => {
   if (!sessionPanelEl || sessionPanelEl.classList.contains("hidden")) return;
@@ -2149,6 +2253,12 @@ document.addEventListener("click", (event) => {
 document.addEventListener("keydown", (event) => {
   // The composer and pickers handle their own Escape first and preventDefault.
   if (event.key !== "Escape" || event.defaultPrevented) return;
+  if (!settingsMenuEl.classList.contains("hidden")) {
+    event.preventDefault();
+    closeSettingsMenu();
+    settingsBtn.focus();
+    return;
+  }
   if (addMenuEl && !addMenuEl.classList.contains("hidden")) {
     event.preventDefault();
     closeAddMenu();
@@ -2206,7 +2316,8 @@ inputEl.addEventListener("keydown", (event) => {
       return;
     }
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
-      // Expand or collapse a folder row without leaving the keyboard.
+      // Expand or collapse a folder row; on file rows the key keeps moving
+      // the caret in the composer like it always did.
       const entry = menuEntries[menuIndex];
       if (entry?.kind === "dir") {
         event.preventDefault();
@@ -2215,8 +2326,8 @@ inputEl.addEventListener("keydown", (event) => {
           dirOpenOverrides.set(entry.path, expand);
           rebuildTree();
         }
+        return;
       }
-      return;
     }
     if (event.key === "Enter" || event.key === "Tab") {
       event.preventDefault();
@@ -2237,6 +2348,17 @@ inputEl.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey) {
     event.preventDefault();
     submit();
+    return;
+  }
+  // Open popovers close before Escape is allowed to stop the run.
+  if (event.key === "Escape" && !settingsMenuEl.classList.contains("hidden")) {
+    event.preventDefault();
+    closeSettingsMenu();
+    return;
+  }
+  if (event.key === "Escape" && addMenuEl && !addMenuEl.classList.contains("hidden")) {
+    event.preventDefault();
+    closeAddMenu();
     return;
   }
   // The session panel closes before Escape is allowed to stop the run.
@@ -2269,6 +2391,101 @@ const thinkingPicker = new Picker(
     vscode.postMessage({ t: "setThinking", level: value });
   }
 );
+
+/**
+ * The topbar gear opens a small settings popover instead of jumping straight
+ * to VS Code's settings: it carries the two session toggles the chat owns
+ * (automatic selection context and thinking display) plus the settings link.
+ */
+interface SettingsToggle {
+  key: "autoContext" | "showThinking";
+  label: string;
+  hint: string;
+}
+
+const SETTINGS_TOGGLES: SettingsToggle[] = [
+  {
+    key: "autoContext",
+    label: "Follow editor",
+    hint: "Attach selections, suggest files",
+  },
+  {
+    key: "showThinking",
+    label: "Show thinking",
+    hint: "Display the model's reasoning",
+  },
+];
+
+const CHECK_ICON =
+  '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M13.03 4.22a.75.75 0 0 1 .07 1.06l-5.4 6.25a.75.75 0 0 1-1.1.03L3.4 8.45a.75.75 0 1 1 1.06-1.06l2.56 2.47 4.9-5.67a.75.75 0 0 1 1.06-.07Z"/></svg>';
+
+function closeSettingsMenu(): void {
+  settingsMenuEl.classList.add("hidden");
+  settingsMenuEl.innerHTML = "";
+  settingsBtn.setAttribute("aria-expanded", "false");
+}
+
+function setSetting(key: SettingsToggle["key"], enabled: boolean): void {
+  // Reflect the click immediately; the host echoes the new state in a patch.
+  ui[key] = enabled;
+  renderSettingsMenu();
+  if (key === "autoContext") vscode.postMessage({ t: "setAutoContext", enabled });
+  else vscode.postMessage({ t: "setShowThinking", enabled });
+}
+
+function renderSettingsMenu(): void {
+  settingsMenuEl.innerHTML = "";
+  for (const toggle of SETTINGS_TOGGLES) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "add-menu-item";
+    row.setAttribute("role", "menuitemcheckbox");
+    row.setAttribute("aria-checked", String(ui[toggle.key]));
+    row.title = toggle.hint;
+    const check = document.createElement("span");
+    check.className = `menu-check${ui[toggle.key] ? " checked" : ""}`;
+    check.innerHTML = CHECK_ICON;
+    const label = document.createElement("span");
+    label.className = "add-menu-label";
+    label.textContent = toggle.label;
+    const hint = document.createElement("span");
+    hint.className = "add-menu-hint";
+    hint.textContent = toggle.hint;
+    row.append(check, label, hint);
+    // Keep the composer focused while the menu is used.
+    row.addEventListener("mousedown", (event) => event.preventDefault());
+    row.addEventListener("click", (event) => {
+      event.stopPropagation();
+      setSetting(toggle.key, !ui[toggle.key]);
+    });
+    settingsMenuEl.appendChild(row);
+  }
+  settingsMenuEl.appendChild(div("menu-divider"));
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "add-menu-item";
+  open.setAttribute("role", "menuitem");
+  const check = div("menu-check");
+  const label = document.createElement("span");
+  label.className = "add-menu-label";
+  label.textContent = "Open PiG settings";
+  open.append(check, label);
+  open.addEventListener("click", (event) => {
+    event.stopPropagation();
+    closeSettingsMenu();
+    vscode.postMessage({ t: "openSettings" });
+  });
+  settingsMenuEl.appendChild(open);
+}
+
+function openSettingsMenu(): void {
+  closeAddMenu();
+  closeAllPickers();
+  closeMenu();
+  renderSettingsMenu();
+  settingsMenuEl.classList.remove("hidden");
+  settingsBtn.setAttribute("aria-expanded", "true");
+}
 
 /**
  * The "+" in the composer toolbar mirrors Claude Code's add menu: "Attach
@@ -2309,6 +2526,7 @@ function closeAddMenu(): void {
 
 function openAddMenu(): void {
   if (!addMenuEl) return;
+  closeSettingsMenu();
   closeAllPickers();
   closeMenu();
   addMenuEl.innerHTML = "";
@@ -2446,6 +2664,7 @@ document.addEventListener("click", (event) => {
   const target = event.target as Node;
   if (!addContextEl?.contains(target)) closeAddMenu();
   if (!composerEl.contains(target)) closeMenu();
+  if (!settingsBtn.contains(target) && !settingsMenuEl.contains(target)) closeSettingsMenu();
 });
 
 inputEl.value = savedState.draft || "";

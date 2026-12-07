@@ -74,9 +74,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         <button class="icon-button" id="history" title="Session history" aria-label="Session history">
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2Zm0 1.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Zm0 1.5a.75.75 0 0 1 .75.75v2.44l1.72 1.15a.75.75 0 1 1-.83 1.25L7.5 8.55A.75.75 0 0 1 7.25 8V5.75A.75.75 0 0 1 8 5Z"/></svg>
         </button>
-        <button class="icon-button" id="settings" title="Settings" aria-label="Settings">
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M2.75 4.5h4.4a.75.75 0 0 1 0 1.5h-4.4a.75.75 0 0 1 0-1.5Zm7.1 0h3.4a.75.75 0 0 1 0 1.5h-3.4a.75.75 0 0 1 0-1.5ZM5.5 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM4.5 5.5a1 1 0 1 1 2 0 1 1 0 0 1-2 0ZM2.75 10h2.4a.75.75 0 0 1 0 1.5h-2.4a.75.75 0 0 1 0-1.5Zm5.1 0h5.4a.75.75 0 0 1 0 1.5h-5.4a.75.75 0 0 1 0-1.5ZM11 8.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Zm-1 2.5a1 1 0 1 1 2 0 1 1 0 0 1-2 0Z"/></svg>
-        </button>
+        <div class="topbar-menu-wrap">
+          <button class="icon-button" id="settings" title="Settings" aria-label="Settings" aria-haspopup="menu" aria-expanded="false">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M2.75 4.5h4.4a.75.75 0 0 1 0 1.5h-4.4a.75.75 0 0 1 0-1.5Zm7.1 0h3.4a.75.75 0 0 1 0 1.5h-3.4a.75.75 0 0 1 0-1.5ZM5.5 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM4.5 5.5a1 1 0 1 1 2 0 1 1 0 0 1-2 0ZM2.75 10h2.4a.75.75 0 0 1 0 1.5h-2.4a.75.75 0 0 1 0-1.5Zm5.1 0h5.4a.75.75 0 0 1 0 1.5h-5.4a.75.75 0 0 1 0-1.5ZM11 8.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Zm-1 2.5a1 1 0 1 1 2 0 1 1 0 0 1-2 0Z"/></svg>
+          </button>
+          <div id="settingsMenu" class="add-menu topbar-menu hidden" role="menu" aria-label="PiG settings"></div>
+        </div>
       </div>
     </header>
 

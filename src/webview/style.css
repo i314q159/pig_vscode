@@ -109,6 +109,13 @@ body {
   gap: 1px;
 }
 
+/* The gear opens a small popover below the topbar; it reuses the add-menu
+   look but anchors to the top-right. */
+.topbar-menu-wrap {
+  position: relative;
+  display: flex;
+}
+
 .icon-button {
   width: 26px;
   height: 26px;
@@ -1229,6 +1236,35 @@ body {
   font-size: 10.5px;
 }
 
+.topbar-menu {
+  left: auto;
+  right: 0;
+  top: calc(100% + 6px);
+  bottom: auto;
+  transform-origin: top right;
+}
+
+/* Checkmark slot for the settings toggles; hidden (not removed) while off so
+   the labels stay aligned. */
+.menu-check {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  color: var(--vscode-foreground, inherit);
+}
+
+.menu-check:not(.checked) {
+  opacity: 0;
+}
+
+.menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--pig-border);
+}
+
 .context-chip {
   display: inline-flex;
   align-items: center;
@@ -1246,6 +1282,30 @@ body {
    attached by hand, so it reads like any other chip. */
 .context-chip.auto {
   border-style: solid;
+}
+
+/* Focused file offered for confirmation: dashed and muted so it reads as a
+   proposal, not as context that is already attached. */
+.context-chip.suggest {
+  border-style: dashed;
+  border-color: var(--pig-border-strong);
+  background: transparent;
+  opacity: 0.85;
+}
+
+.context-chip.suggest .suggest-add {
+  padding: 0 1px;
+  border: none;
+  background: none;
+  color: var(--vscode-textLink-foreground, inherit);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.context-chip.suggest .suggest-add:hover {
+  opacity: 0.75;
 }
 
 .chip-pin {

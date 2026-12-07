@@ -76,3 +76,18 @@
 - [x] 自动 chip 同时会挂「当前文件」和「选区」，用户只想要鼠标选中的内容进上下文，不想在没有选区时自动把整个文件塞进去。
   - 修复：`currentAutoContext()` 只返回选区上下文，没有选区就不出现自动 chip；挂整个文件只能通过 `+` / `@` / 右键命令等显式操作。
   - 修复：README 与自动 chip 的提示文案同步改为「跟随编辑器选区」。
+- [x] 输入框样式对齐 VS Code 内置聊天时，`#contexts` 移入 `.input-shell` 并带上 `hidden` 类，但 `renderContexts()` 从不切换它，导致所有上下文 chip（包括自动选区 chip）永远不显示。
+  - 修复：`renderContexts()` 末尾按 chip 数量切换 `contextsEl` 的 `hidden`。
+- [x] `@` 菜单打开时左右方向键被无条件拦截（原本只拦截上下键），文件行上无法移动光标；文件夹行只有在鼠标点过之后才可能成为当前行，键盘根本走不到。
+  - 修复：只有当前行是文件夹时才拦截左右键并展开/折叠，文件行回落到正常的光标移动。
+- [x] 结果返回前按 Enter 时，如果树的第一屏全是文件夹（文件都在更深的目录里），延迟选择会落在第一行文件夹上，把文件夹折叠掉而不是挂上文件。
+  - 修复：新增 `revealFirstFile()`，延迟应用前逐个展开文件夹直到出现文件行，再挂载第一个文件；空工作区则什么都不做。
+- [x] 运行计时器每秒直接写死 `PiG is working... ${elapsed}`，运行期间扩展回传的 `extensionStatus` 文案会被覆盖。
+  - 修复：计时器每秒改为调用 `renderStatus()`，状态文案与计时保持同一来源。
+- [x] 自动上下文 / 思考展示的开关是半成品：host 已有 `setAutoContext` / `setShowThinking` 消息和 `UiState.autoContext`，但 webview 从不上报，也没有任何入口，自动 chip 无法关闭。
+  - 修复：顶栏齿轮改为设置弹层：`Follow selection` / `Show thinking` 两个带勾选的开关（宿主为准，点击即时反馈）+ `Open PiG settings`；打开 `+` 菜单、模型/思考下拉框或点击外部时自动收起，Esc 关闭。
+  - 修复：README 同步更新（去掉过时的「虚线 chip」描述，补充齿轮菜单）。
+- [x] 用户希望「当前聚焦的文件」也能以 chip 形式出现，但必须由用户确认后才加入上下文，不能像选区那样自动发送。
+  - 修复：host 新增 `currentFocusedFile()`——没有选区时把当前聚焦的整个文件作为 `suggestion` 随 `context.auto` 下发（有选区时不建议，避免和选区 chip 冲突）。
+  - 修复：webview 以虚线 suggestion chip 渲染在 chip 行：最前面的 `+` 按钮确认并转为普通手动 chip，文件名仍可点击打开文件，点 `×` 关闭且同一文件在焦点变化前不再出现；已手动挂载或正在显示选区 chip 时不再建议。
+  - 修复：suggestion 不参与 `hasComposerContent()`，单独出现时不会让输入框变成可发送状态；齿轮菜单的开关改名为 `Follow editor`，同时控制自动选区 chip 与文件建议。

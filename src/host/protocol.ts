@@ -237,6 +237,8 @@ export type HostMessage =
   | {
       t: "context.auto";
       context?: ChatContext;
+      /** Whole file the user is focused on; shown as a chip that must be confirmed. */
+      suggestion?: ChatContext;
       icon?: FileIconInfo;
       fonts?: FileIconFont[];
     }
